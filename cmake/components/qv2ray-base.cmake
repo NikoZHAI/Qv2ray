@@ -103,3 +103,10 @@ set(QV2RAY_BASE_SOURCES
     ${QV2RAY_BASEDIR_CORE}/settings/SettingsBackend.hpp
     ${QV2RAY_BASEDIR_CORE}/settings/SettingsUpgrade.cpp
     )
+
+if(APPLE AND NOT IOS)
+    list(APPEND QV2RAY_BASE_SOURCES
+        ${CMAKE_SOURCE_DIR}/src/platforms/macos/QvTunClient.cpp
+        ${CMAKE_SOURCE_DIR}/src/platforms/macos/QvTunClient.hpp
+        )
+endif()

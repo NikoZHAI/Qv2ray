@@ -5,6 +5,10 @@
 #include "core/connection/ConnectionIO.hpp"
 #include "core/handler/KernelInstanceHandler.hpp"
 
+#ifdef Q_OS_MACOS
+#include "platforms/macos/QvTunClient.hpp"
+#endif
+
 namespace Qv2ray::common::network
 {
     class NetworkRequestHelper;
@@ -67,8 +71,17 @@ namespace Qv2ray::core::handler
 
         bool IsConnected(const ConnectionGroupPair &id) const
         {
+#ifdef Q_OS_MACOS
+            if (tunClient->HasSession())
+                return !id.isEmpty() && tunConnected == id;
+#endif
             return kernelHandler->CurrentConnection() == id;
         }
+
+#ifdef Q_OS_MACOS
+        const platforms::macos::QvTunClient &TunClient() const { return *tunClient; }
+        bool EnableTun(const ConnectionGroupPair &id);
+#endif
 
         inline void IgnoreSubscriptionUpdate(const GroupId &group)
         {
@@ -84,6 +97,7 @@ namespace Qv2ray::core::handler
         // Connectivity Operationss
         bool StartConnection(const ConnectionGroupPair &identifier);
         void StopConnection();
+        void StopLocalConnection();
         void RestartConnection();
         //
         // Connection Operations.
@@ -151,6 +165,10 @@ namespace Qv2ray::core::handler
         void OnConnected(const ConnectionGroupPair &id);
         void OnDisconnected(const ConnectionGroupPair &id);
         void OnKernelCrashed(const ConnectionGroupPair &id, const QString &errMessage);
+#ifdef Q_OS_MACOS
+        void OnTunStatusChanged();
+        void OnTunTakingOver();
+#endif
         //
       private slots:
         void p_OnKernelCrashed(const ConnectionGroupPair &id, const QString &errMessage);
@@ -174,6 +192,10 @@ namespace Qv2ray::core::handler
       private:
         LatencyTestHost *pingHelper;
         KernelInstanceHandler *kernelHandler;
+#ifdef Q_OS_MACOS
+        platforms::macos::QvTunClient *tunClient;
+        ConnectionGroupPair tunConnected;
+#endif
     };
 
     inline ::Qv2ray::core::handler::QvConfigHandler *ConnectionManager = nullptr;

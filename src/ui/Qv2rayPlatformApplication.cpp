@@ -150,7 +150,7 @@ Qv2rayExitReason Qv2rayPlatformApplication::RunQv2ray()
 void Qv2rayPlatformApplication::quitInternal()
 {
     // Do not change the order.
-    ConnectionManager->StopConnection();
+    ConnectionManager->StopLocalConnection();
     RouteManager->SaveRoutes();
     ConnectionManager->SaveConnectionConfig();
     PluginHost->SavePluginSettings();

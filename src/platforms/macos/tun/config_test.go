@@ -1,0 +1,155 @@
+package tun
+
+import (
+	"net/netip"
+	"strings"
+	"testing"
+)
+
+func TestDialAddressDoesNotChangeTLSOrWebSocketHost(t *testing.T) {
+	node, err := ParseProfile([]byte(testProfile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := node.XrayConfig(TunnelConfig{
+		Interface:         "utun27",
+		PhysicalInterface: "en0",
+		NodeAddress:       netip.MustParseAddr("192.0.2.25"),
+		DNSAddress:        netip.MustParseAddr("198.18.0.1"),
+		DNSUpstreams:      []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("2606:4700:4700::1111")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fragment := range []string{
+		`"address":"192.0.2.25"`, `"serverName":"node.example"`, `"host":"ws.example"`, `"path":"/node"`,
+		`"interface":"en0"`, `"protocol":"tun"`, `"ip":["198.18.0.1/32"]`,
+		`"servers":["1.1.1.1","2606:4700:4700::1111"]`,
+		`"rewriteAddress":"1.1.1.1"`, `"rules":[{"action":"hijack","qType":"1,28"},{"action":"direct"}]`,
+		`"sockopt":{"dialerProxy":"qv2ray-vmess"}`,
+	} {
+		if !strings.Contains(string(config), fragment) {
+			t.Errorf("expected %s in generated configuration", fragment)
+		}
+	}
+}
+
+func TestProfileRejectsConfigurationOutsideAllowlist(t *testing.T) {
+	for _, profile := range []string{
+		strings.Replace(testProfile, `"protocol": "vmess",`, `"protocol": "vmess", "proxySettings": {},`, 1),
+		strings.Replace(testProfile, `"network": "ws",`, `"network": "http",`, 1),
+		strings.Replace(testProfile, `"port": 443,`, `"port": 0,`, 1),
+		strings.Replace(testProfile, `"security": "tls",`, `"security": "tls", "tlsSettings": {"certificates": [{}]},`, 1),
+	} {
+		if _, err := ParseProfile([]byte(profile)); err == nil {
+			t.Fatal("an unsupported profile was accepted")
+		}
+	}
+}
+
+func TestTransportAuthorityRetainsOriginalTLSName(t *testing.T) {
+	const profile = `{
+		"outbounds": [{
+			"protocol": "vmess",
+			"settings": {"vnext": [{
+				"address": "node.example", "port": 443,
+				"users": [{"id":"81798b79-794e-45fa-abe0-1ae17012c2ec"}]
+			}]},
+			"streamSettings": {
+				"network": "TRANSPORT",
+				"security": "tls",
+				"tlsSettings": {"serverName": "proxy.example"},
+				"wsSettings": {"path": "/node"},
+				"grpcSettings": {"serviceName": "tunnel", "multiMode": true}
+			}
+		}]
+	}`
+	for _, current := range []struct {
+		network string
+		setting string
+		field   string
+	}{
+		{"ws", "wsSettings", "host"},
+		{"grpc", "grpcSettings", "authority"},
+	} {
+		t.Run(current.network, func(t *testing.T) {
+			node, err := ParseProfile([]byte(strings.Replace(profile, "TRANSPORT", current.network, 1)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if settings, ok := node.stream[current.setting].(object); !ok || settings[current.field] != "proxy.example" {
+				t.Fatal("the original TLS virtual host was lost during transport conversion")
+			}
+		})
+	}
+}
+
+func TestLiteralIPv6DoesNotAcquireAnExplicitTLSName(t *testing.T) {
+	profile := strings.Replace(testProfile, "node.example", "[2001:db8::25]", 1)
+	profile = strings.Replace(profile, `"headers": {"Host": "ws.example"}, `, "", 1)
+	node, err := ParseProfile([]byte(profile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if node.Host() != "2001:db8::25" || node.stream["wsSettings"].(object)["host"] != "[2001:db8::25]" {
+		t.Fatal("the IPv6 dial address or WebSocket Host lost its transport-specific form")
+	}
+	if _, present := node.stream["tlsSettings"].(object)["serverName"]; present {
+		t.Fatal("a literal IP without an explicit TLS name acquired an SNI override")
+	}
+	profile = strings.Replace(profile, `"network": "ws"`, `"network": "grpc"`, 1)
+	node, err = ParseProfile([]byte(profile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, present := node.stream["grpcSettings"].(object)["authority"]; present {
+		t.Fatal("a literal IP without an explicit TLS name acquired a gRPC authority override")
+	}
+}
+
+func TestFilterRestrictsPhysicalExceptions(t *testing.T) {
+	rules, err := FilterRules(FilterConfig{
+		PhysicalInterface: "en1",
+		TunnelInterface:   "utun27",
+		ConnectedLAN:      []netip.Prefix{netip.MustParsePrefix("192.168.2.0/24"), netip.MustParsePrefix("fd00::/64")},
+		Node:              &Endpoint{Address: netip.MustParseAddrPort("[2001:db8::2]:443"), UID: 291},
+		Resolver:          &Endpoint{Address: netip.MustParseAddrPort("192.0.2.5:443"), UID: 292},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fragment := range []string{
+		"en1 inet6 proto tcp from any to 2001:db8::2 port 443 user 291",
+		"en1 inet proto tcp from any to 192.0.2.5 port 443 user 292",
+		"on utun27 all no state",
+		"block drop out quick on en1 proto { tcp, udp } from any to any port { 53, 853 }",
+		"on en1 inet6 proto udp from any to ff02::fb port 5353",
+	} {
+		if !strings.Contains(rules, fragment) {
+			t.Errorf("missing %q", fragment)
+		}
+	}
+	if !strings.HasSuffix(rules, "block drop quick all\n") {
+		t.Fatal("filter does not close with a block on all interfaces")
+	}
+}
+
+func TestFilterLetsSecondaryInterfaceAcquireNetworkWhilePrimaryIsMissing(t *testing.T) {
+	rules, err := FilterRules(FilterConfig{ControlInterfaces: []string{"en1", "en2", "en2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"en1", "en2"} {
+		for _, fragment := range []string{
+			"on " + name + " inet proto udp from any port 68 to 255.255.255.255 port 67",
+			"on " + name + " inet6 proto ipv6-icmp from any to any icmp6-type { 133, 134, 135, 136 }",
+		} {
+			if strings.Count(rules, fragment) != 1 {
+				t.Errorf("the control-plane rule %q should appear exactly once", fragment)
+			}
+		}
+	}
+	if strings.Contains(rules, "proto tcp") || strings.Contains(rules, "5353") || !strings.HasSuffix(rules, "block drop quick all\n") {
+		t.Fatal("the no-primary-interface rules permit ordinary external traffic")
+	}
+}

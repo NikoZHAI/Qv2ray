@@ -175,6 +175,31 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), QvStateObject("Ma
     tray_RootMenu->addAction(tray_action_Start);
     tray_RootMenu->addAction(tray_action_Stop);
     tray_RootMenu->addAction(tray_action_Restart);
+#ifdef Q_OS_MACOS
+    tray_RootMenu->addAction(tray_action_Tun);
+    connect(tray_action_Tun, &QAction::triggered, this, [this] {
+        deferredAutoConnection = false;
+        if (ConnectionManager->TunClient().HasSession())
+        {
+            ConnectionManager->StopConnection();
+            return;
+        }
+        const auto *item = GetIndexWidget(connectionTreeView->currentIndex());
+        const auto id = item ? item->Identifier() : GlobalConfig.lastConnectedId;
+        if (!ConnectionManager->IsValidId(id))
+        {
+            QvMessageBoxWarn(this, tr("Enable TUN"), tr("Select a VMess connection first."));
+            return;
+        }
+        ConnectionManager->EnableTun(id);
+    });
+    connect(ConnectionManager, &QvConfigHandler::OnTunTakingOver, this, [this] {
+        if (systemProxyConfigured && !GlobalConfig.inboundConfig.systemProxySettings.setSystemProxy)
+            MWClearSystemProxy();
+    });
+    connect(ConnectionManager, &QvConfigHandler::OnTunStatusChanged, this, &MainWindow::UpdateTunStatus);
+    UpdateTunStatus();
+#endif
     tray_RootMenu->addSeparator();
     tray_RootMenu->addAction(tray_action_Quit);
     qvAppTrayIcon->setContextMenu(tray_RootMenu);
@@ -518,7 +543,6 @@ void MainWindow::on_activatedTray(QSystemTrayIcon::ActivationReason reason)
 
 void MainWindow::Action_Exit()
 {
-    ConnectionManager->StopConnection();
     QvWidgetApplication->quit();
 }
 
@@ -674,7 +698,12 @@ void MainWindow::OnDisconnected(const ConnectionGroupPair &id)
     netspeedLabel->setText("0.00 B/s" NEWLINE "0.00 B/s");
     dataamountLabel->setText("0.00 B" NEWLINE "0.00 B");
     connetionStatusLabel->setText(tr("Not Connected"));
-    if (GlobalConfig.inboundConfig.systemProxySettings.setSystemProxy)
+    bool clearProxy = GlobalConfig.inboundConfig.systemProxySettings.setSystemProxy;
+#ifdef Q_OS_MACOS
+    clearProxy = clearProxy && !displayingTunConnection;
+    displayingTunConnection = false;
+#endif
+    if (clearProxy)
     {
         MWClearSystemProxy();
     }
@@ -687,8 +716,13 @@ void MainWindow::OnConnected(const ConnectionGroupPair &id)
     tray_action_Start->setEnabled(false);
     tray_action_Stop->setEnabled(true);
     tray_action_Restart->setEnabled(true);
-    tray_BypassCNMenu->setEnabled(true);
-    tray_SystemProxyMenu->setEnabled(true);
+    bool ordinaryConnection = true;
+#ifdef Q_OS_MACOS
+    displayingTunConnection = ConnectionManager->TunClient().HasSession();
+    ordinaryConnection = !displayingTunConnection;
+#endif
+    tray_BypassCNMenu->setEnabled(ordinaryConnection);
+    tray_SystemProxyMenu->setEnabled(ordinaryConnection);
     lastConnected = id;
     locateBtn->setEnabled(true);
     on_clearlogButton_clicked();
@@ -711,11 +745,60 @@ void MainWindow::OnConnected(const ConnectionGroupPair &id)
             ConnectionManager->StartLatencyTest(id.connectionId);
         }
     });
-    if (GlobalConfig.inboundConfig.systemProxySettings.setSystemProxy)
+    if (ordinaryConnection && GlobalConfig.inboundConfig.systemProxySettings.setSystemProxy)
     {
         MWSetSystemProxy();
     }
 }
+
+#ifdef Q_OS_MACOS
+void MainWindow::UpdateTunStatus()
+{
+    using State = Qv2ray::platforms::macos::QvTunClient::State;
+    const auto &tun = ConnectionManager->TunClient();
+    const auto state = tun.GetState();
+    tray_action_Tun->setText(tun.HasSession() ? tr("Disable TUN") : tr("Enable TUN"));
+    tray_action_Tun->setEnabled(!tun.IsBusy());
+
+    QString text;
+    switch (state)
+    {
+        case State::Enabling: text = tr("TUN: enabling network protection"); break;
+        case State::Connecting: text = tr("TUN: protected, connecting"); break;
+        case State::Connected: text = tr("TUN connected"); break;
+        case State::Offline: text = tr("TUN: protected, proxy offline"); break;
+        case State::Disabling: text = tr("TUN: restoring networking"); break;
+        case State::Unverified: text = tr("TUN: network protection could not be verified"); break;
+        case State::Unavailable:
+            if (tun.HasSession())
+                text = tr("TUN service unavailable");
+            break;
+        case State::Disabled: break;
+    }
+    if (text.isEmpty() && tun.IsBusy())
+        text = tr("Submitting TUN request");
+    if (!text.isEmpty())
+    {
+        displayingTunStatus = true;
+        connetionStatusLabel->setText(text);
+        connetionStatusLabel->setToolTip(tun.Message());
+        qvAppTrayIcon->setToolTip(TRAY_TOOLTIP_PREFIX NEWLINE + text);
+    }
+    else if (displayingTunStatus)
+    {
+        displayingTunStatus = false;
+        connetionStatusLabel->setText(tr("Not Connected"));
+        connetionStatusLabel->setToolTip({});
+        qvAppTrayIcon->setToolTip(TRAY_TOOLTIP_PREFIX);
+    }
+    if (deferredAutoConnection && state != State::Unavailable)
+    {
+        deferredAutoConnection = false;
+        if (state == State::Disabled)
+            StartAutoConnectionEntry();
+    }
+}
+#endif
 
 void MainWindow::on_connectionFilterTxt_textEdited(const QString &arg1)
 {

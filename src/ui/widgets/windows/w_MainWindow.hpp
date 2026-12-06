@@ -87,6 +87,9 @@ class MainWindow
     void OnEditJsonRequested(const ConnectionId &id);
     void OnConnected(const ConnectionGroupPair &id);
     void OnDisconnected(const ConnectionGroupPair &id);
+#ifdef Q_OS_MACOS
+    void UpdateTunStatus();
+#endif
     //
     void OnStatsAvailable(const ConnectionGroupPair &id, const QMap<StatisticsType, QvStatsSpeedData> &data);
     void OnVCoreLogAvailable(const ConnectionGroupPair &id, const QString &log);
@@ -133,6 +136,13 @@ class MainWindow
     DECL_ACTION(tray_RootMenu, tray_action_Start);
     DECL_ACTION(tray_RootMenu, tray_action_Restart);
     DECL_ACTION(tray_RootMenu, tray_action_Stop);
+#ifdef Q_OS_MACOS
+    DECL_ACTION(tray_RootMenu, tray_action_Tun);
+    bool deferredAutoConnection = false;
+    bool displayingTunConnection = false;
+    bool displayingTunStatus = false;
+    bool systemProxyConfigured = false;
+#endif
     DECL_ACTION(tray_RootMenu, tray_action_SetBypassCN);
     DECL_ACTION(tray_RootMenu, tray_action_ClearBypassCN);
     DECL_ACTION(tray_RootMenu, tray_action_SetSystemProxy);

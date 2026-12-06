@@ -102,6 +102,9 @@ void MainWindow::MWSetSystemProxy()
         LOG("HTTP Port: " + QSTRN(httpPort));
         LOG("SOCKS Port: " + QSTRN(socksPort));
         SetSystemProxy(proxyAddress, httpPort, socksPort);
+#ifdef Q_OS_MACOS
+        systemProxyConfigured = true;
+#endif
         qvAppTrayIcon->setIcon(Q_TRAYICON("tray-systemproxy"));
         if (!GlobalConfig.uiConfig.quietMode)
         {
@@ -118,6 +121,9 @@ void MainWindow::MWSetSystemProxy()
 void MainWindow::MWClearSystemProxy()
 {
     ClearSystemProxy();
+#ifdef Q_OS_MACOS
+    systemProxyConfigured = false;
+#endif
     qvAppTrayIcon->setIcon(KernelInstance->CurrentConnection().isEmpty() ? Q_TRAYICON("tray") : Q_TRAYICON("tray-connected"));
     if (!GlobalConfig.uiConfig.quietMode)
     {
@@ -129,6 +135,16 @@ bool MainWindow::StartAutoConnectionEntry()
 {
     if (QvCoreApplication->StartupArguments.noAutoConnection)
         return false;
+#ifdef Q_OS_MACOS
+    if (ConnectionManager->TunClient().ProtectionStatusExpected() &&
+        ConnectionManager->TunClient().GetState() == Qv2ray::platforms::macos::QvTunClient::State::Unavailable)
+    {
+        deferredAutoConnection = true;
+        return false;
+    }
+    if (ConnectionManager->TunClient().HasSession())
+        return false;
+#endif
     switch (GlobalConfig.autoStartBehavior)
     {
         case AUTO_CONNECTION_NONE: return false;

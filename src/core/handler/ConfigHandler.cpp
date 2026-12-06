@@ -72,6 +72,33 @@ namespace Qv2ray::core::handler
         connect(kernelHandler, &KernelInstanceHandler::OnKernelLogAvailable, this, &QvConfigHandler::OnKernelLogAvailable);
         connect(kernelHandler, &KernelInstanceHandler::OnConnected, this, &QvConfigHandler::OnConnected);
         connect(kernelHandler, &KernelInstanceHandler::OnDisconnected, this, &QvConfigHandler::OnDisconnected);
+#ifdef Q_OS_MACOS
+        tunClient = new platforms::macos::QvTunClient(this);
+        connect(tunClient, &platforms::macos::QvTunClient::RequestFailed, this, [](const QString &message) {
+            QvMessageBoxWarn(nullptr, QObject::tr("TUN operation failed"), message);
+        });
+        connect(tunClient, &platforms::macos::QvTunClient::StatusChanged, this, [this] {
+            if (tunClient->GetState() != platforms::macos::QvTunClient::State::Unavailable &&
+                tunClient->HasSession() && !kernelHandler->CurrentConnection().isEmpty())
+            {
+                emit OnTunTakingOver();
+                StopLocalConnection();
+            }
+            const auto previous = tunConnected;
+            tunConnected = tunClient->GetState() == platforms::macos::QvTunClient::State::Connected ? tunClient->Selection() : ConnectionGroupPair{};
+            if (previous != tunConnected)
+            {
+                if (IsValidId(previous))
+                    emit OnDisconnected(previous);
+                if (IsValidId(tunConnected))
+                {
+                    GlobalConfig.lastConnectedId = tunConnected;
+                    emit OnConnected(tunConnected);
+                }
+            }
+            emit OnTunStatusChanged();
+        });
+#endif
         //
         pingHelper = new LatencyTestHost(5, this);
         connect(pingHelper, &LatencyTestHost::OnLatencyTestCompleted, this, &QvConfigHandler::p_OnLatencyDataArrived);
@@ -309,6 +336,15 @@ namespace Qv2ray::core::handler
     bool QvConfigHandler::StartConnection(const ConnectionGroupPair &identifier)
     {
         CheckValidId(identifier, false);
+#ifdef Q_OS_MACOS
+        if (tunClient->GetState() == platforms::macos::QvTunClient::State::Unavailable && tunClient->ProtectionStatusExpected())
+        {
+            QvMessageBoxWarn(nullptr, tr("TUN status unavailable"), tr("Wait for the macOS TUN service to report its status before connecting."));
+            return false;
+        }
+        if (tunClient->HasSession() || tunClient->IsBusy())
+            return EnableTun(identifier);
+#endif
         connections[identifier.connectionId].lastConnected = system_clock::to_time_t(system_clock::now());
         //
         CONFIGROOT root = GetConnectionRoot(identifier.connectionId);
@@ -327,14 +363,44 @@ namespace Qv2ray::core::handler
 
     void QvConfigHandler::RestartConnection()
     {
-        StopConnection();
+        StopLocalConnection();
+#ifdef Q_OS_MACOS
+        if (tunClient->HasSession() && IsValidId(tunClient->Selection()))
+        {
+            EnableTun(tunClient->Selection());
+            return;
+        }
+#endif
         StartConnection(GlobalConfig.lastConnectedId);
     }
 
     void QvConfigHandler::StopConnection()
     {
+#ifdef Q_OS_MACOS
+        if (tunClient->HasSession() || tunClient->IsBusy())
+        {
+            tunClient->Disable();
+            return;
+        }
+#endif
+        StopLocalConnection();
+    }
+
+    void QvConfigHandler::StopLocalConnection()
+    {
         kernelHandler->StopConnection();
     }
+
+#ifdef Q_OS_MACOS
+    bool QvConfigHandler::EnableTun(const ConnectionGroupPair &identifier)
+    {
+        CheckValidId(identifier, false);
+        return tunClient->Enable(identifier, GetConnectionRoot(identifier.connectionId), [this] {
+            emit OnTunTakingOver();
+            StopLocalConnection();
+        });
+    }
+#endif
 
     void QvConfigHandler::p_OnKernelCrashed(const ConnectionGroupPair &id, const QString &errMessage)
     {

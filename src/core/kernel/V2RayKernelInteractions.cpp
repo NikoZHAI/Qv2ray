@@ -145,11 +145,17 @@ namespace Qv2ray::core::kernel
 #else
         proc.start(corePath, { V2RAY_CORE_VERSION_ARGV });
 #endif
-        proc.waitForStarted();
-        proc.waitForFinished();
+        if (!proc.waitForStarted())
+            return { false, tr("Could not launch the core: %1").arg(proc.errorString()) };
+        if (!proc.waitForFinished())
+        {
+            proc.kill();
+            proc.waitForFinished();
+            return { false, tr("The core version check did not finish.") };
+        }
         auto exitCode = proc.exitCode();
 
-        if (exitCode != 0)
+        if (proc.exitStatus() != QProcess::NormalExit || exitCode != 0)
             return { false, tr("V2Ray core failed with an exit code: ") + QSTRN(exitCode) };
 
         const auto output = proc.readAllStandardOutput();
@@ -161,7 +167,7 @@ namespace Qv2ray::core::kernel
         return { true, SplitLines(output).at(0) };
     }
 
-    std::optional<QString> V2RayKernelInstance::ValidateConfig(const QString &path)
+    std::optional<QString> V2RayKernelInstance::ValidateConfig(const QString &path, bool *isXray)
     {
         const auto kernelPath = GlobalConfig.kernelConfig.KernelPath();
         const auto assetsPath = GlobalConfig.kernelConfig.AssetsPath();
@@ -176,18 +182,30 @@ namespace Qv2ray::core::kernel
             QProcess process;
             process.setProcessEnvironment(env);
             DEBUG("Starting V2Ray core with test options");
+            const bool xray = msg->startsWith("Xray ");
+            if (isXray)
+                *isXray = xray;
+            QStringList arguments;
+            if (xray)
+                arguments = QStringList{ "run", "-test", "-c", path };
+            else
 #ifdef QV2RAY_USE_V5_CORE
-            process.start(kernelPath, { "test", "-c", path }, QIODevice::ReadWrite | QIODevice::Text);
+                arguments = QStringList{ "test", "-c", path };
 #else
-            process.start(kernelPath, { "-test", "-config", path }, QIODevice::ReadWrite | QIODevice::Text);
+                arguments = QStringList{ "-test", "-config", path };
 #endif
-            process.waitForFinished();
-
-            if (process.exitCode() != 0)
+            process.start(kernelPath, arguments, QIODevice::ReadWrite | QIODevice::Text);
+            if (!process.waitForStarted())
+                return tr("Could not launch the core configuration check: %1").arg(process.errorString());
+            if (!process.waitForFinished())
             {
-                QString output = QString(process.readAllStandardOutput());
-                QvMessageBoxWarn(nullptr, tr("Configuration Error"), output.mid(output.indexOf("anti-censorship.") + 17));
-                return std::nullopt;
+                process.kill();
+                process.waitForFinished();
+                return tr("The core configuration check timed out.");
+            }
+            if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+            {
+                return tr("The core rejected the configuration (exit code %1).").arg(process.exitCode());
             }
 
             DEBUG("Config file check passed.");
@@ -235,7 +253,8 @@ namespace Qv2ray::core::kernel
         //
         auto filePath = QV2RAY_GENERATED_FILE_PATH;
 
-        if (const auto &result = ValidateConfig(filePath); result)
+        bool isXray = false;
+        if (const auto &result = ValidateConfig(filePath, &isXray); result)
         {
             kernelStarted = false;
             return tr("V2Ray kernel failed to start: ") + *result;
@@ -244,8 +263,15 @@ namespace Qv2ray::core::kernel
         env.insert("v2ray.location.asset", GlobalConfig.kernelConfig.AssetsPath());
         env.insert("XRAY_LOCATION_ASSET", GlobalConfig.kernelConfig.AssetsPath());
         vProcess->setProcessEnvironment(env);
-        vProcess->start(GlobalConfig.kernelConfig.KernelPath(), { V2RAY_CORE_CONFIG_ARGV, filePath }, QIODevice::ReadWrite | QIODevice::Text);
-        vProcess->waitForStarted();
+        const auto arguments = isXray ? QStringList{ "run", "-c", filePath } : QStringList{ V2RAY_CORE_CONFIG_ARGV, filePath };
+        vProcess->start(GlobalConfig.kernelConfig.KernelPath(), arguments, QIODevice::ReadWrite | QIODevice::Text);
+        if (!vProcess->waitForStarted())
+        {
+            const auto error = vProcess->errorString();
+            vProcess->kill();
+            vProcess->waitForFinished();
+            return tr("Could not start the core: %1").arg(error);
+        }
         kernelStarted = true;
 
         QMap<bool, QMap<QString, QString>> tagProtocolMap;
