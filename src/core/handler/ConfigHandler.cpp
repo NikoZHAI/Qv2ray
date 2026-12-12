@@ -387,11 +387,6 @@ namespace Qv2ray::core::handler
     {
         CheckValidId(identifier, false);
 #ifdef Q_OS_MACOS
-        if (tunClient->GetState() == platforms::macos::QvTunClient::State::Unavailable && tunClient->ProtectionStatusExpected())
-        {
-            QvMessageBoxWarn(nullptr, tr("TUN status unavailable"), tr("Wait for the macOS TUN service to report its status before connecting."));
-            return false;
-        }
         if (tunClient->IsTransitioning() || tunClient->IsRestoring())
             return false;
         if (tunModeSelected || tunClient->HasSession())
@@ -402,6 +397,26 @@ namespace Qv2ray::core::handler
                 return tunClient->Retry();
             return EnableTun(identifier);
         }
+#endif
+        return startOrdinaryConnection(identifier);
+    }
+
+    bool QvConfigHandler::StartAutomaticConnection(const ConnectionGroupPair &identifier)
+    {
+        return startOrdinaryConnection(identifier);
+    }
+
+    bool QvConfigHandler::startOrdinaryConnection(const ConnectionGroupPair &identifier)
+    {
+        CheckValidId(identifier, false);
+#ifdef Q_OS_MACOS
+        if (tunClient->GetState() == platforms::macos::QvTunClient::State::Unavailable && tunClient->ProtectionStatusExpected())
+        {
+            QvMessageBoxWarn(nullptr, tr("TUN status unavailable"), tr("Wait for the macOS TUN service to report its status before connecting."));
+            return false;
+        }
+        if (tunClient->HasSession() || tunClient->IsTransitioning() || tunClient->IsRestoring())
+            return false;
         if (QCoreApplication::applicationName() == "qv2ray-aio" && kernelHandler->CurrentConnection().isEmpty() &&
             GlobalConfig.inboundConfig.systemProxySettings.setSystemProxy && !components::proxy::RestoreMacSystemProxy(true).isEmpty())
         {
@@ -428,20 +443,21 @@ namespace Qv2ray::core::handler
     void QvConfigHandler::RestartConnection()
     {
 #ifdef Q_OS_MACOS
-        if (tunClient->HasSession() || tunClient->IsBusy())
+        const auto view = ConnectionState();
+        const auto target = view.reconnectTarget();
+        if (target.isEmpty() || !IsValidId(target))
+            return;
+        if (view.hasSession)
         {
-            if (!tunClient->IsBusy() && IsValidId(tunClient->Selection()))
-                EnableTun(tunClient->Selection());
+            EnableTun(target);
             return;
         }
-        if (tunModeSelected)
-        {
-            StartConnection(GlobalConfig.lastConnectedId);
-            return;
-        }
-#endif
+        // KernelInstanceHandler stops the previous core when starting its replacement.
+        startOrdinaryConnection(target);
+#else
         StopLocalConnection();
-        StartConnection(GlobalConfig.lastConnectedId);
+        startOrdinaryConnection(GlobalConfig.lastConnectedId);
+#endif
     }
 
     void QvConfigHandler::StopConnection()

@@ -32,6 +32,17 @@ namespace Qv2ray::platforms::macos
         bool restoring;
         bool ready;
 
+        // Reapplying settings must never consume a pending mode selection.
+        // A protected handover can only be resumed by an explicit action.
+        base::ConnectionGroupPair reconnectTarget() const
+        {
+            if (busy || restoring || state == State::Enabling || state == State::Connecting || state == State::Disabling)
+                return {};
+            if (hasSession)
+                return state == State::Connected || state == State::Offline ? tunnel : base::ConnectionGroupPair{};
+            return ordinary;
+        }
+
         ConnectionAction action(const base::ConnectionGroupPair &target) const
         {
             using Action = ConnectionAction;

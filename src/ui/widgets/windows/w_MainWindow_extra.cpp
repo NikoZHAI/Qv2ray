@@ -150,8 +150,8 @@ bool MainWindow::StartAutoConnectionEntry()
     switch (GlobalConfig.autoStartBehavior)
     {
         case AUTO_CONNECTION_NONE: return false;
-        case AUTO_CONNECTION_FIXED: return ConnectionManager->StartConnection(GlobalConfig.autoStartId);
-        case AUTO_CONNECTION_LAST_CONNECTED: return ConnectionManager->StartConnection(GlobalConfig.lastConnectedId);
+        case AUTO_CONNECTION_FIXED: return ConnectionManager->StartAutomaticConnection(GlobalConfig.autoStartId);
+        case AUTO_CONNECTION_LAST_CONNECTED: return ConnectionManager->StartAutomaticConnection(GlobalConfig.lastConnectedId);
     }
     Q_UNREACHABLE();
 }

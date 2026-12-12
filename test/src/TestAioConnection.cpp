@@ -7,6 +7,32 @@ using namespace Qv2ray::base;
 using Action = ConnectionAction;
 using State = QvTunClient::State;
 
+TEST_CASE("Reconnect uses the running node and never opts into a pending TUN selection")
+{
+    const ConnectionGroupPair ordinary{ ConnectionId("ordinary"), GroupId("local") };
+    const ConnectionGroupPair tun{ ConnectionId("tunnel"), GroupId("other") };
+    ConnectionState view{ State::Disabled, ordinary, {}, true, false, false, false, true };
+    REQUIRE(view.reconnectTarget() == ordinary);
+    REQUIRE(view.action(tun) == Action::SwitchToTun);
+    view.ordinary.clear();
+    REQUIRE(view.reconnectTarget().isEmpty());
+    view = { State::Connected, {}, tun, false, true, false, false, true };
+    REQUIRE(view.reconnectTarget() == tun);
+    view.state = State::Offline;
+    REQUIRE(view.reconnectTarget() == tun);
+    view.busy = true;
+    REQUIRE(view.reconnectTarget().isEmpty());
+    view.busy = false;
+    view.restoring = true;
+    REQUIRE(view.reconnectTarget().isEmpty());
+    view.restoring = false;
+    for (const auto state : { State::Unavailable, State::AwaitingHandover, State::Unverified, State::Connecting, State::Disabling })
+    {
+        view.state = state;
+        REQUIRE(view.reconnectTarget().isEmpty());
+    }
+}
+
 TEST_CASE("Saving connection counters preserves missing values and nonzero totals across restarts")
 {
     auto node = ConnectionObject::fromJson(QJsonObject{ { "displayName", "local" } });

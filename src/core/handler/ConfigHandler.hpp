@@ -103,6 +103,7 @@ namespace Qv2ray::core::handler
         //
         // Connectivity Operationss
         bool StartConnection(const ConnectionGroupPair &identifier);
+        bool StartAutomaticConnection(const ConnectionGroupPair &identifier);
         void StopConnection();
         void StopLocalConnection();
         void RestartConnection();
@@ -185,6 +186,7 @@ namespace Qv2ray::core::handler
         void timerEvent(QTimerEvent *event) override;
 
       private:
+        bool startOrdinaryConnection(const ConnectionGroupPair &identifier);
         bool p_CHUpdateSubscription(const GroupId &id, const QByteArray &data);
 
       private:
