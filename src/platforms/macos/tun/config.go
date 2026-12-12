@@ -37,10 +37,11 @@ func (n Node) Port() uint16 { return n.port }
 
 type vmessProfile struct {
 	Outbounds []struct {
-		Protocol    string
-		Tag         string
-		SendThrough string
-		Mux         struct {
+		Protocol     string
+		Tag          string
+		SendThrough  string
+		ForwardProxy json.RawMessage `json:"_QV2RAY_USE_GLOBAL_FORWARD_PROXY_"`
+		Mux          struct {
 			Enabled     bool
 			Concurrency int
 		}
@@ -126,6 +127,15 @@ func ParseProfile(data []byte) (Node, error) {
 		return Node{}, errors.New("TUN requires one VMess outbound")
 	}
 	outbound := profile.Outbounds[0]
+	// The outbound editor writes this flag even for a direct VMess node.
+	// Only an absent flag or a literal false can be safely ignored.
+	switch string(outbound.ForwardProxy) {
+	case "", "false":
+	case "true":
+		return Node{}, errors.New("TUN requires the global forward proxy to be disabled for the selected VMess connection")
+	default:
+		return Node{}, errors.New("Invalid global forward proxy flag in the selected VMess connection")
+	}
 	if outbound.Mux.Enabled {
 		return Node{}, errors.New("TUN requires mux to be disabled for the selected VMess connection")
 	}

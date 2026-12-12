@@ -156,6 +156,27 @@ func TestFilterLetsSecondaryInterfaceAcquireNetworkWhilePrimaryIsMissing(t *test
 	}
 }
 
+func TestVMessEditorForwardProxyFlag(t *testing.T) {
+	want, err := ParseProfile([]byte(testProfile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"false", "true", "null", "0", `"false"`, "{}"} {
+		t.Run(value, func(t *testing.T) {
+			data := strings.Replace(testProfile, `"protocol": "vmess",`,
+				`"protocol": "vmess", "_QV2RAY_USE_GLOBAL_FORWARD_PROXY_": `+value+",", 1)
+			got, err := ParseProfile([]byte(data))
+			if value == "false" {
+				if err != nil || !reflect.DeepEqual(got, want) {
+					t.Fatalf("disabled editor flag changed the node: %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "forward proxy") {
+				t.Fatalf("expected forward proxy rejection, got %v", err)
+			}
+		})
+	}
+}
+
 func TestVMessOutboundDefaults(t *testing.T) {
 	want, err := ParseProfile([]byte(testProfile))
 	if err != nil {
