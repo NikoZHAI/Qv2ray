@@ -207,6 +207,7 @@ namespace Qv2ray::core::kernel
         apiWorker = new APIWorker();
         qRegisterMetaType<StatisticsType>();
         qRegisterMetaType<QMap<StatisticsType, QvStatsSpeed>>();
+        connect(apiWorker, &APIWorker::OnAPIErrored, this, &V2RayKernelInstance::OnProcessOutputReadyRead);
         connect(apiWorker, &APIWorker::onAPIDataReady, this, &V2RayKernelInstance::OnNewStatsDataArrived);
         kernelStarted = false;
     }

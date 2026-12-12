@@ -38,7 +38,7 @@ namespace Qv2ray::core::kernel
         static KernelCheck CheckConfiguration(const QString &path, const QString &corePath, const QString &assetsPath);
         APIWorker *apiWorker;
         QProcess *vProcess;
-        bool apiEnabled;
+        bool apiEnabled = false;
         bool kernelStarted = false;
     };
 } // namespace Qv2ray::core::kernel

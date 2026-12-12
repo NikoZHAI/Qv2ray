@@ -1,34 +1,19 @@
 #pragma once
 #include "base/Qv2rayBase.hpp"
 
-#pragma push_macro("LOG")
-#undef LOG
-#include "v2ray_api.grpc.pb.h"
-
-#include <grpc++/grpc++.h>
-#pragma pop_macro("LOG")
-
-// Check 10 times before telling user that API has failed.
-constexpr auto QV2RAY_API_CALL_FAILEDCHECK_THRESHOLD = 30;
+#include <QFutureWatcher>
+#include <QTimer>
+#include <memory>
 
 namespace Qv2ray::core::kernel
 {
-    struct APIConfigObject
-    {
-        QString protocol;
-        StatisticsType type;
-    };
-
-    typedef std::map<QString, APIConfigObject> QvAPITagProtocolConfig;
-    typedef std::map<StatisticsType, QStringList> QvAPIDataTypeConfig;
-
     class APIWorker : public QObject
     {
         Q_OBJECT
 
       public:
         APIWorker();
-        ~APIWorker();
+        ~APIWorker() override;
         void StartAPI(const QMap<bool, QMap<QString, QString>> &tagProtocolPair);
         void StopAPI();
 
@@ -36,19 +21,20 @@ namespace Qv2ray::core::kernel
         void onAPIDataReady(const QMap<StatisticsType, QvStatsSpeed> &data);
         void OnAPIErrored(const QString &err);
 
-      private slots:
-        void process();
-
       private:
-        qint64 CallStatsAPIByName(const QString &name);
-        QvAPITagProtocolConfig tagProtocolConfig;
-        QThread *workThread;
-        //
-        bool started = false;
-        bool running = false;
-        std::shared_ptr<::grpc::Channel> grpc_channel;
-        std::unique_ptr<::v2ray::core::app::stats::command::StatsService::Stub> stats_service_stub;
+        struct Session;
+        struct Sample
+        {
+            QMap<StatisticsType, QvStatsSpeed> data;
+            int errorCode = 0;
+        };
+        void poll();
+        void finishSample();
+
+        QTimer timer;
+        QFutureWatcher<Sample> watcher;
+        std::shared_ptr<Session> active;
+        std::shared_ptr<Session> pending;
+        int consecutiveErrors = 0;
     };
 } // namespace Qv2ray::core::kernel
-
-using namespace Qv2ray::core::kernel;
