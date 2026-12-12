@@ -150,9 +150,12 @@ void OutboundEditor::reloadGUI()
     }
 }
 
-void OutboundEditor::on_buttonBox_accepted()
+void OutboundEditor::accept()
 {
+    if (streamSettingsWidget->isEnabled() && !streamSettingsWidget->ValidateForSave())
+        return;
     resultConfig = generateConnectionJson();
+    QDialog::accept();
 }
 
 void OutboundEditor::on_ipLineEdit_textEdited(const QString &arg1)

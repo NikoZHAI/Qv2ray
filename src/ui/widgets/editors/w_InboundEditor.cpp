@@ -81,6 +81,13 @@ INBOUND InboundEditor::OpenEditor()
     return resultCode == QDialog::Accepted ? getResult() : original;
 }
 
+void InboundEditor::accept()
+{
+    if (streamSettingsWidget->isEnabled() && !streamSettingsWidget->ValidateForSave())
+        return;
+    QDialog::accept();
+}
+
 INBOUND InboundEditor::getResult()
 {
     INBOUND newRoot = current;

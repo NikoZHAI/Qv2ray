@@ -24,6 +24,7 @@ class InboundEditor
     QvMessageBusSlotDecl;
 
   private slots:
+    void accept() override;
     void on_inboundProtocolCombo_currentIndexChanged(int index);
 
     void on_inboundTagTxt_textEdited(const QString &arg1);

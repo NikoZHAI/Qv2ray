@@ -1,6 +1,7 @@
 #include "V2RayKernelInteractions.hpp"
 
 #include "APIBackend.hpp"
+#include "KernelProfile.hpp"
 #include "core/connection/ConnectionIO.hpp"
 #include "utils/QvHelpers.hpp"
 
@@ -248,6 +249,9 @@ namespace Qv2ray::core::kernel
             return tr("Invalid V2Ray Instance Status.");
         }
 
+        const auto issue = ConfigStreamError(ConfiguredStreamSupport(GlobalConfig.kernelConfig.KernelPath()), root);
+        if (!issue.isEmpty())
+            return issue;
         const auto json = JsonToString(root);
         StringToFile(json, QV2RAY_GENERATED_FILE_PATH);
         //

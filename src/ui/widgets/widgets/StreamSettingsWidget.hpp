@@ -1,6 +1,7 @@
 #pragma once
 
 #include "base/Qv2rayBase.hpp"
+#include "core/kernel/KernelProfile.hpp"
 #include "ui/common/QvMessageBus.hpp"
 #include "ui_StreamSettingsWidget.h"
 
@@ -16,6 +17,7 @@ class StreamSettingsWidget
     explicit StreamSettingsWidget(QWidget *parent = nullptr);
     void SetStreamObject(const StreamSettingsObject &sso);
     StreamSettingsObject GetStreamSettings() const;
+    bool ValidateForSave();
 
   private slots:
     void on_transportCombo_currentIndexChanged(int arg1);
@@ -83,5 +85,7 @@ class StreamSettingsWidget
 
   private:
     QvMessageBusSlotDecl;
+    void updateCompatibility();
+    Qv2ray::core::kernel::StreamSupport support;
     StreamSettingsObject stream;
 };

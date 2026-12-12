@@ -1,8 +1,10 @@
 #define CATCH_CONFIG_RUNNER
 #include "catch.hpp"
 #include "base/models/QvSettingsObject.hpp"
+#include "core/kernel/KernelProfile.hpp"
 
 using Qv2ray::base::config::Qv2rayConfig_Kernel;
+using namespace Qv2ray::core::kernel;
 
 int main(int argc, char **argv)
 {
@@ -38,4 +40,31 @@ TEST_CASE("AIO resolves empty and historical managed core settings from its own 
     restored.loadJson(kernel.toJson());
     REQUIRE(restored.KernelPath() == "/opt/custom/v2ray");
     REQUIRE(restored.AssetsPath() == assets);
+}
+
+TEST_CASE("AIO restricts only the active stream features of a known core")
+{
+    const auto bundled = ConfiguredStreamSupport(Qv2rayConfig_Kernel{}.KernelPath());
+    REQUIRE(bundled == StreamSupport::ModernXray);
+    REQUIRE(ConfiguredStreamSupport("/opt/custom/xray") == StreamSupport::Unspecified);
+    for (const auto network : { "tcp", "raw", "ws", "grpc", "kcp", "xhttp", "httpupgrade" })
+        REQUIRE(StreamSettingsError(bundled, network, "tls").isEmpty());
+    for (const auto network : { "http", "h2", "quic", "domainsocket", "ds" })
+    {
+        REQUIRE(StreamSettingsError(bundled, network).contains(network));
+        REQUIRE(StreamSettingsError(StreamSupport::Unspecified, network).isEmpty());
+        REQUIRE(StreamSettingsError(StreamSupport::V2Ray427, network).isEmpty());
+    }
+    REQUIRE_FALSE(StreamSettingsError(StreamSupport::V2Ray427, "grpc").isEmpty());
+    REQUIRE_FALSE(StreamSettingsError(bundled, "tcp", "XTLS").isEmpty());
+    REQUIRE(StreamSettingsError(bundled, "tcp", "tls", true).contains("allowInsecure"));
+    REQUIRE(StreamSettingsError(bundled, "tcp", "none", true).isEmpty());
+    REQUIRE(StreamSettingsError(bundled, "raw", "reality").isEmpty());
+    const QJsonObject entry{ { "streamSettings", QJsonObject{ { "network", "http" } } } };
+    for (const auto section : { "inbounds", "outbounds" })
+    {
+        const QJsonObject root{ { section, QJsonArray{ QJsonObject{}, entry } } };
+        REQUIRE(ConfigStreamError(bundled, root).contains("http"));
+        REQUIRE(ConfigStreamError(StreamSupport::Unspecified, root).isEmpty());
+    }
 }

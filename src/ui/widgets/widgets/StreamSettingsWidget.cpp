@@ -5,23 +5,62 @@
 #include "ui/widgets/editors/w_JsonEditor.hpp"
 #include "utils/QvHelpers.hpp"
 
+#include <QStandardItemModel>
+
 #define QV_MODULE_NAME "StreamSettingsWidget"
 
-StreamSettingsWidget::StreamSettingsWidget(QWidget *parent) : QWidget(parent)
+using namespace Qv2ray::core::kernel;
+
+StreamSettingsWidget::StreamSettingsWidget(QWidget *parent)
+    : QWidget(parent), support(ConfiguredStreamSupport(GlobalConfig.kernelConfig.KernelPath()))
 {
     setupUi(this);
     QvMessageBusConnect(StreamSettingsWidget);
+    updateCompatibility();
 }
 
 QvMessageBusSlotImpl(StreamSettingsWidget)
 {
     switch (msg)
     {
-        MBRetranslateDefaultImpl;
+        case RETRANSLATE:
+            retranslateUi(this);
+            updateCompatibility();
+            break;
         case UPDATE_COLORSCHEME:
         case HIDE_WINDOWS:
         case SHOW_WINDOWS: break;
     }
+}
+
+void StreamSettingsWidget::updateCompatibility()
+{
+    const auto setOption = [](QComboBox *combo, int index, const QString &issue) {
+        auto model = qobject_cast<QStandardItemModel *>(combo->model());
+        if (model && model->item(index))
+        {
+            model->item(index)->setEnabled(issue.isEmpty());
+            model->item(index)->setToolTip(issue);
+        }
+    };
+    // Keep the designer's item indices aligned with the stacked editor pages.
+    for (int i = 0; i < v2rayStackView->count(); ++i)
+        setOption(transportCombo, i, StreamSettingsError(support, transportCombo->itemText(i)));
+    setOption(securityTypeCB, 2, StreamSettingsError(support, {}, "xtls"));
+    // A legacy node may need to turn this off. Never offer to turn it on.
+    allowInsecureCB->setEnabled(allowInsecureCB->isChecked());
+    const auto issue = StreamSettingsError(support, stream.network, stream.security, stream.tlsSettings.allowInsecure);
+    compatibilityLabel->setText(issue);
+    compatibilityLabel->setVisible(!issue.isEmpty());
+}
+
+bool StreamSettingsWidget::ValidateForSave()
+{
+    updateCompatibility();
+    if (compatibilityLabel->text().isEmpty())
+        return true;
+    QvMessageBoxWarn(this, tr("Incompatible stream settings"), compatibilityLabel->text());
+    return false;
 }
 
 StreamSettingsObject StreamSettingsWidget::GetStreamSettings() const
@@ -32,7 +71,10 @@ StreamSettingsObject StreamSettingsWidget::GetStreamSettings() const
 void StreamSettingsWidget::SetStreamObject(const StreamSettingsObject &sso)
 {
     stream = sso;
-    transportCombo->setCurrentText(stream.network);
+    const static QMap<QString, QString> aliases{ { "raw", "tcp" }, { "h2", "http" }, { "h3", "http" }, { "ds", "domainsocket" },
+                                               { "mkcp", "kcp" }, { "websocket", "ws" } };
+    const auto network = sso.network.toLower();
+    transportCombo->setCurrentText(aliases.value(network, network));
     // TLS XTLS
     {
         const static QMap<QString, int> securityIndexMap{ { "none", 0 }, { "tls", 1 }, { "xtls", 2 } };
@@ -115,6 +157,10 @@ void StreamSettingsWidget::SetStreamObject(const StreamSettingsObject &sso)
         soMarkSpinBox->setValue(stream.sockopt.mark);
         tcpKeepAliveIntervalSpinBox->setValue(stream.sockopt.tcpKeepAliveInterval);
     }
+    // Loading a combo or checkbox may emit a change signal. Keep the exact
+    // imported value (e.g. raw or h2) until the user actually edits it.
+    stream = sso;
+    updateCompatibility();
 }
 
 void StreamSettingsWidget::on_httpPathTxt_textEdited(const QString &arg1)
@@ -283,11 +329,13 @@ void StreamSettingsWidget::on_transportCombo_currentIndexChanged(int arg1)
 {
     stream.network = transportCombo->itemText(arg1);
     v2rayStackView->setCurrentIndex(arg1);
+    updateCompatibility();
 }
 
 void StreamSettingsWidget::on_securityTypeCB_currentIndexChanged(int arg1)
 {
     stream.security = securityTypeCB->itemText(arg1).toLower();
+    updateCompatibility();
 }
 
 //
@@ -303,6 +351,7 @@ void StreamSettingsWidget::on_allowInsecureCB_stateChanged(int arg1)
 {
     stream.tlsSettings.allowInsecure = arg1 == Qt::Checked;
     stream.xtlsSettings.allowInsecure = arg1 == Qt::Checked;
+    updateCompatibility();
 }
 
 void StreamSettingsWidget::on_enableSessionResumptionCB_stateChanged(int arg1)
