@@ -44,6 +44,8 @@ namespace Qv2ray::core::connection
             else if (link.startsWith("ss://") && !link.contains("plugin="))
             {
                 auto conf = ss::Deserialize(link, aliasPrefix, errMessage);
+                if (conf.isEmpty() || !errMessage->isEmpty())
+                    return {};
                 connectionConf << std::pair{ *aliasPrefix, conf };
             }
             else if (link.startsWith("ssd://"))

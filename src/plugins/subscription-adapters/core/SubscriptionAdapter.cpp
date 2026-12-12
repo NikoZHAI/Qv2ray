@@ -36,7 +36,7 @@ SubscriptionDecoder::SubscriptionDecodeResult SIP008Decoder::DecodeData(const QB
 {
     SubscriptionDecodeResult result;
     for (const auto &entry : Records(data))
-        if (!entry.invalid)
+        if (entry.problem == SubscriptionRecord::Problem::None)
             result.links << entry.link;
     return result;
 }
@@ -64,8 +64,17 @@ QList<SubscriptionRecord> SIP008Decoder::Records(const QByteArray &data)
         else if (id.isDouble() && std::abs(id.toDouble()) <= 9007199254740991.0 && std::trunc(id.toDouble()) == id.toDouble())
             entry.sourceId = QString::number(static_cast<qint64>(id.toDouble()));
         else if (!id.isUndefined() && !id.isNull())
-            entry.invalid = true;
+            entry.problem = SubscriptionRecord::Problem::ProviderId;
         const auto server_port = serverObj["server_port"].toInt();
+        if (server.trimmed().isEmpty() || server_port < 1 || server_port > 65535)
+            entry.problem = SubscriptionRecord::Problem::Server;
+        else if (method.trimmed().isEmpty() || password.isEmpty())
+            entry.problem = SubscriptionRecord::Problem::Credentials;
+        if (entry.problem != SubscriptionRecord::Problem::None)
+        {
+            result.append(entry);
+            continue;
+        }
         bool isSIP003 = !plugin.isEmpty();
         const auto userInfo = SafeBase64Encode(method + ":" + password);
         //
@@ -82,6 +91,8 @@ QList<SubscriptionRecord> SIP008Decoder::Records(const QByteArray &data)
             link.setQuery(q);
         }
         entry.link = link.toString(QUrl::FullyEncoded);
+        if (entry.link.isEmpty())
+            entry.problem = SubscriptionRecord::Problem::Server;
         result.append(entry);
     }
 #undef GetVal

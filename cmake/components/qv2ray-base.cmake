@@ -78,6 +78,8 @@ set(QV2RAY_BASE_SOURCES
     ${QV2RAY_BASEDIR_CORE}/connection/generation/misc.cpp
     ${QV2RAY_BASEDIR_CORE}/connection/Serialization.cpp
     ${QV2RAY_BASEDIR_CORE}/connection/Serialization.hpp
+    ${QV2RAY_BASEDIR_CORE}/connection/SubscriptionValidation.hpp
+    ${QV2RAY_BASEDIR_CORE}/connection/SubscriptionValidation.cpp
     ${QV2RAY_BASEDIR_CORE}/connection/StreamSettings.hpp
     ${QV2RAY_BASEDIR_CORE}/connection/serialization/ss.cpp
     ${QV2RAY_BASEDIR_CORE}/connection/serialization/ssd.cpp

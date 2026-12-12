@@ -5,6 +5,8 @@
 #include "plugins/common/SubscriptionRecords.hpp"
 #include "components/plugins/QvPluginHost.hpp"
 #include "core/connection/Serialization.hpp"
+#include "core/connection/SubscriptionValidation.hpp"
+#include "core/kernel/V2RayKernelInteractions.hpp"
 #include "utils/HTTPRequestHelper.hpp"
 
 #include <algorithm>
@@ -30,32 +32,29 @@ namespace Qv2ray::core::handler
                    (options.ExcludeKeywords.isEmpty() || !matches(name, options.ExcludeKeywords, options.ExcludeRelation));
         }
 
-        // A plugin returning an incomplete node must not authorize deletion
-        // of other entries. Validate the basic shape before reading metadata.
-        bool validNode(const CONFIGROOT &root)
+        void checkCore(QList<Node> &nodes, SubscriptionUpdateResult &result)
         {
-            const auto outbounds = root.value("outbounds").toArray();
-            if (outbounds.isEmpty())
-                return false;
-            const auto out = outbounds.first().toObject();
-            const auto protocol = out.value("protocol").toString();
-            const auto settings = out.value("settings").toObject();
-            const bool vnext = protocol == "vmess" || protocol == "vless";
-            if (!vnext && protocol != "shadowsocks" && protocol != "socks" && protocol != "http")
-                return !protocol.isEmpty();
-            const auto servers = settings.value(vnext ? "vnext" : "servers").toArray();
-            if (servers.isEmpty())
-                return false;
-            const auto server = servers.first().toObject();
-            const int port = server.value("port").toInt();
-            if (server.value("address").toString().trimmed().isEmpty() || port < 1 || port > 65535)
-                return false;
-            if (vnext)
+            QJsonArray outbounds;
+            QVector<int> owners;
+            for (int i = 0; i < nodes.size(); ++i)
             {
-                const auto users = server.value("users").toArray();
-                return !users.isEmpty() && !users.first().toObject().value("id").toString().trimmed().isEmpty();
+                for (const auto &out : nodes.at(i).root.value("outbounds").toArray())
+                {
+                    if (!connection::UsesNativeProtocol(out.toObject().value("protocol").toString()))
+                        continue;
+                    owners.append(i);
+                    outbounds.append(out);
+                }
             }
-            return protocol != "shadowsocks" || !server.value("method").toString().isEmpty();
+            const auto errors = kernel::V2RayKernelInstance::ValidateSubscriptionOutbounds(outbounds);
+            QMap<int, QString> rejected;
+            for (int i = 0; i < errors.size(); ++i)
+                if (!errors.at(i).isEmpty() && !rejected.contains(owners.at(i)))
+                    rejected[owners.at(i)] = errors.at(i);
+            for (auto it = rejected.cbegin(); it != rejected.cend(); ++it)
+                result.reject(nodes.at(it.key()).position, it.value());
+            for (auto it = rejected.cend(); it != rejected.cbegin();)
+                nodes.removeAt((--it).key());
         }
 
         std::shared_ptr<SubscriptionDecoder> decoderFor(const QString &type, SubscriptionRecordProvider **provider)
@@ -84,10 +83,18 @@ namespace Qv2ray::core::handler
         }
     }
 
+    void SubscriptionUpdateResult::reject(int position, const QString &message, int item)
+    {
+        ++failed;
+        const auto label = item ? QString("%1.%2").arg(position).arg(item) : QString::number(position);
+        issues.append(QvConfigHandler::tr("Entry %1: %2").arg(label, message));
+    }
+
     QString SubscriptionUpdateResult::summary() const
     {
+        const auto details = issues.isEmpty() ? QString{} : NEWLINE + issues.mid(0, 3).join(NEWLINE);
         if (status == Status::Failed)
-            return QvConfigHandler::tr("Subscription update failed. %1").arg(reason);
+            return QvConfigHandler::tr("Subscription update failed. %1").arg(reason) + details;
         if (status == Status::Cancelled)
             return QvConfigHandler::tr("Subscription update cancelled. %1").arg(reason).trimmed();
         const auto title = status == Status::Updated ? QvConfigHandler::tr("Subscription updated.") : QvConfigHandler::tr("Partial update.");
@@ -101,7 +108,7 @@ namespace Qv2ray::core::handler
             text += " " + QvConfigHandler::tr("Kept %1 in-use nodes. Review them after disconnecting.").arg(inUse);
         if (!reason.isEmpty())
             text += " " + reason;
-        return text;
+        return text + details;
     }
 
     void QvConfigHandler::UpdateSubscriptionAsync(const GroupId &id)
@@ -174,9 +181,9 @@ namespace Qv2ray::core::handler
         QList<Node> incoming;
         int excluded = 0;
         auto add = [&](QString name, const CONFIGROOT &root, const QString &source, int position) {
-            if (!validNode(root))
+            if (const auto issue = connection::ValidateSubscriptionNode(root); !issue.isEmpty())
             {
-                ++result.failed;
+                result.reject(position, issue);
                 return;
             }
             if (name.trimmed().isEmpty())
@@ -194,10 +201,17 @@ namespace Qv2ray::core::handler
             add(name, CONFIGROOT(json), {}, ++position);
         for (const auto &record : links)
         {
-            if (record.invalid || sourceCounts.value(record.sourceId) > 1)
+            if (record.problem == SubscriptionRecord::Problem::ProviderId || sourceCounts.value(record.sourceId) > 1)
             {
-                ++result.failed;
+                result.reject(record.position, tr("Invalid or duplicate provider ID."));
                 ++result.conflicts;
+                continue;
+            }
+            if (record.problem != SubscriptionRecord::Problem::None)
+            {
+                result.reject(record.position, record.problem == SubscriptionRecord::Problem::Credentials
+                                                   ? QObject::tr("Missing Shadowsocks method or password.")
+                                                   : QObject::tr("Invalid server address or port."));
                 continue;
             }
             const auto &link = record.link;
@@ -207,13 +221,16 @@ namespace Qv2ray::core::handler
             const auto entries = ConvertConfigFromString(link.trimmed(), &alias, &error, &group);
             if (entries.isEmpty() || !error.isEmpty())
             {
-                ++result.failed;
+                result.reject(record.position, tr("Invalid or unsupported share link."));
                 continue;
             }
             for (const auto &[name, root] : entries)
                 add(name, root, record.sourceId, record.position);
         }
 
+        checkCore(incoming, result);
+        if (!isCurrent())
+            return stale;
         const auto original = groups.value(id);
         const auto originalIds = original.connections;
         QSet<ConnectionId> seen;
@@ -234,7 +251,7 @@ namespace Qv2ray::core::handler
                 continue;
             }
             ++result.conflicts;
-            ++result.failed;
+            result.reject(it->position, tr("Cannot uniquely identify this account."));
             it = incoming.erase(it);
         }
         if (incoming.isEmpty())

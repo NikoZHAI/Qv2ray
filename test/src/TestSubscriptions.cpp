@@ -97,6 +97,20 @@ namespace
             REQUIRE(profile.isValid());
             app.ConfigPath = profile.path() + "/";
             app.StartupArguments.noPlugins = false;
+            auto core = qEnvironmentVariable("QV2RAY_TEST_XRAY");
+            if (core.isEmpty())
+            {
+                // CTest may run without a core installed. The installer smoke
+                // test always supplies the actual bundled Xray instead.
+                core = profile.filePath("test-core");
+                REQUIRE(StringToFile("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'Xray 26.11.9'; exit 0; fi\n"
+                                     "[ \"$1 $2 $3 $4\" = 'run -test -c stdin:' ] || exit 2\ncat >/dev/null\n", core));
+                REQUIRE(QFile::setPermissions(core, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+                REQUIRE(StringToFile("test", profile.filePath("geoip.dat")));
+                REQUIRE(StringToFile("test", profile.filePath("geosite.dat")));
+            }
+            GlobalConfig.kernelConfig.SetKernelPath(core);
+            GlobalConfig.kernelConfig.SetAssetsPath(QFileInfo(core).absolutePath());
             REQUIRE(feed.listen(QHostAddress::LocalHost, 0));
             QObject::connect(&feed, &QTcpServer::newConnection, &feed, [this] {
                 auto *socket = feed.nextPendingConnection();
@@ -548,4 +562,92 @@ TEST_CASE_METHOD(Fixture, "SIP008 server IDs are scoped to one subscription and 
         ConnectionManager->SetSubscriptionType(group, "simple_base64");
         REQUIRE(ConnectionManager->GetGroupMetaObject(group).subscriptionBindings.isEmpty());
     }
+}
+
+TEST_CASE_METHOD(Fixture, "SIP008 rejects missing secrets before matching or writing files")
+{
+    ConnectionManager->SetSubscriptionType(group, "sip008");
+    const auto original = QByteArray(sip008).replace("\"remarks\"", "\"id\":123,\"remarks\"");
+    body = original;
+    REQUIRE(update().added == 1);
+    const auto id = nodes().first();
+    const auto before = StringFromFile(path(id));
+    const auto index = StringFromFile(profile.filePath("connections.json"));
+    const auto groups = StringFromFile(profile.filePath("groups.json"));
+    for (const auto &invalid : { QByteArray(original).replace(",\"password\":\"local-test\"", ""),
+                                 QByteArray(original).replace("local-test", ""),
+                                 QByteArray(original).replace("aes-256-gcm", "2022-blake3-aes-128-gcm"),
+                                 QByteArray(original).replace("8443", "0"), QByteArray(original).replace("8443", "65536") })
+    {
+        body = invalid;
+        const auto result = update();
+        REQUIRE(result.status == Status::Failed);
+        REQUIRE(result.failed == 1);
+        REQUIRE(result.issues.size() == 1);
+        REQUIRE_FALSE(result.summary().contains("local-test"));
+        REQUIRE_FALSE(result.summary().contains("192.0.2.2"));
+        REQUIRE(StringFromFile(path(id)) == before);
+        REQUIRE(StringFromFile(profile.filePath("connections.json")) == index);
+        REQUIRE(StringFromFile(profile.filePath("groups.json")) == groups);
+    }
+    REQUIRE(app.removalsAsked == 0);
+    restart();
+    REQUIRE(nodes().first() == id);
+    REQUIRE(StringFromFile(path(id)) == before);
+    auto malformed = QJsonDocument::fromJson(original).object()["servers"].toArray().first().toObject();
+    auto valid = malformed;
+    malformed.remove("password");
+    valid["id"] = 124;
+    valid["remarks"] = "new";
+    valid["password"] = "different";
+    body = QJsonDocument(QJsonObject{ { "servers", QJsonArray{ malformed, valid } } }).toJson();
+    const auto result = update();
+    REQUIRE(result.status == Status::Partial);
+    REQUIRE(result.added == 1);
+    REQUIRE(result.failed == 1);
+    REQUIRE(result.retained == 1);
+    REQUIRE(result.summary().contains("Entry 1"));
+    REQUIRE(StringFromFile(path(id)) == before);
+}
+
+TEST_CASE_METHOD(Fixture, "Bad user and transport parameters cannot authorize removals")
+{
+    REQUIRE(update().added == 1);
+    const auto id = nodes().first();
+    const auto saved = StringFromFile(path(id));
+    const QJsonObject invalidVMess{ { "add", "192.0.2.5" }, { "port", 443 }, { "id", "81798b79-794e-45fa-abe0-1ae17012c2ec" },
+                                    { "scy", "unknown" }, { "ps", "local" } };
+    body = link(3, "local") + "\nvless://test@192.0.2.2:443?security=reality&pbk=secret\n"
+           "socks://user@127.0.0.1:1091\nhttp://:secret@127.0.0.1:1092\n"
+           "vless://81798b79-794e-45fa-abe0-1ae17012c2ec@192.0.2.25:443?flow=xtls-rprx-vision&security=none\n"
+           "vmess://" + QJsonDocument(invalidVMess).toJson(QJsonDocument::Compact).toBase64();
+    const auto result = update();
+    REQUIRE(result.status == Status::Partial);
+    REQUIRE(result.updated == 1);
+    REQUIRE(result.failed == 5);
+    REQUIRE(result.issues.size() == 5);
+    REQUIRE_FALSE(result.summary().contains("secret"));
+    REQUIRE_FALSE(result.summary().contains("vless://"));
+    REQUIRE(GetConnectionInfo(id).address == "192.0.2.3");
+    REQUIRE(StringFromFile(path(id)) != saved);
+    REQUIRE(app.removalsAsked == 0);
+}
+
+TEST_CASE_METHOD(Fixture, "Actual core validation isolates a rejected entry in a batch")
+{
+    if (qEnvironmentVariableIsEmpty("QV2RAY_TEST_XRAY"))
+        return;
+    REQUIRE(update().added == 1);
+    const auto id = nodes().first();
+    const auto root = ConnectionManager->GetConnectionRoot(id);
+    body = anotherAccount(link(3, "usable")) + "\n" + QByteArray(sampleLink).replace("security=tls", "security=tls&fp=unsupported-fingerprint");
+    const auto result = update();
+    REQUIRE(result.status == Status::Partial);
+    REQUIRE(result.added == 1);
+    REQUIRE(result.failed == 1);
+    REQUIRE(result.retained == 1);
+    REQUIRE(result.summary().contains("Entry 2"));
+    REQUIRE_FALSE(result.summary().contains("unsupported-fingerprint"));
+    REQUIRE(ConnectionManager->GetConnectionRoot(id) == root);
+    REQUIRE(app.removalsAsked == 0);
 }

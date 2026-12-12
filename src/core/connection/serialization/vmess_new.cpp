@@ -42,10 +42,15 @@ namespace Qv2ray::core::connection
             {
                 for (const auto &_protocol : url.userName().split("+"))
                 {
-                    if (_protocol == "tls")
+                    if (_protocol == "tls" && !tls)
                         tls = true;
-                    else
+                    else if (net.isEmpty() && !_protocol.isEmpty() && _protocol != "tls")
                         net = _protocol;
+                    else
+                    {
+                        *errMessage = QObject::tr("Unsupported VMess transport. Check the share link.");
+                        return default;
+                    }
                 }
                 if (IsWebSocket(net))
                     net = "ws";
@@ -66,10 +71,17 @@ namespace Qv2ray::core::connection
                 QString uuid;
                 int aid;
                 {
-                    const auto pswd = url.password();
+                    const auto pswd = url.password(QUrl::FullyDecoded);
                     const auto index = pswd.lastIndexOf("-");
-                    uuid = pswd.mid(0, index);
-                    aid = pswd.right(pswd.length() - index - 1).toInt();
+                    bool validAid = true;
+                    const bool hasSuffix = index >= 0 && QUuid(pswd).isNull();
+                    uuid = hasSuffix ? pswd.left(index) : pswd;
+                    aid = hasSuffix ? pswd.mid(index + 1).toInt(&validAid) : 0;
+                    if (!validAid || aid < 0 || aid > 65535 || uuid.trimmed().isEmpty() || host.isEmpty() || port < 1)
+                    {
+                        *errMessage = QObject::tr("Invalid VMess user, address or port.");
+                        return default;
+                    }
                 }
                 server.address = host;
                 server.port = port;

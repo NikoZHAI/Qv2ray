@@ -5,6 +5,7 @@
 #include "utils/QvHelpers.hpp"
 
 #include <QProcess>
+#include <QtConcurrentRun>
 
 #define QV2RAY_GENERATED_FILE_PATH (QV2RAY_GENERATED_DIR + "config.gen.json")
 #define QV_MODULE_NAME "ProxyCore"
@@ -138,6 +139,96 @@ namespace Qv2ray::core::kernel
         env.insert("V2RAY_LOCATION_ASSET", assetsPath);
         env.insert("XRAY_LOCATION_ASSET", assetsPath);
         return env;
+    }
+
+    // Test native outbounds together. Only split a rejected batch, so a large
+    // valid subscription incurs one configuration check, not one per node.
+    static QVector<QString> checkOutbounds(const QJsonArray &outbounds, const QString &path, const QString &assets)
+    {
+        const auto check = ProbeKernel(path);
+        QVector<QString> errors(outbounds.size());
+        if (!check.profile)
+            return errors.fill(QObject::tr("Could not identify the configured proxy core."));
+        QJsonArray candidates;
+        QVector<int> indexes;
+        for (int i = 0; i < outbounds.size(); ++i)
+        {
+            auto out = outbounds.at(i).toObject();
+            const auto issue = ConfigStreamError(check.profile->streamSupport(), QJsonObject{ { "outbounds", QJsonArray{ out } } });
+            if (!issue.isEmpty())
+            {
+                errors[i] = issue;
+                continue;
+            }
+            out["tag"] = "check-" + QString::number(i);
+            candidates.append(out);
+            indexes.append(i);
+        }
+        QElapsedTimer elapsed;
+        elapsed.start();
+        const auto budget = [&] { return int(qMax<qint64>(0, 8000 - elapsed.elapsed())); };
+        auto arguments = check.profile->testArguments("stdin:");
+        if (check.profile->kind == KernelProfile::Kind::V2Ray5)
+            arguments << "-format" << "json";
+        const auto environment = kernelEnvironment(assets);
+        const auto run = [&](const auto &self, int first, int end) -> bool {
+            if (first == end)
+                return true;
+            if (budget() <= 0)
+                return false;
+            QJsonArray batch;
+            for (int i = first; i < end; ++i)
+                batch.append(candidates.at(i));
+            const auto bytes = QJsonDocument(QJsonObject{ { "outbounds", batch } }).toJson(QJsonDocument::Compact);
+            QProcess process;
+            process.setProcessEnvironment(environment);
+            // Input stays in memory. Core diagnostics can echo credentials.
+            process.setStandardOutputFile(QProcess::nullDevice());
+            process.setStandardErrorFile(QProcess::nullDevice());
+            process.start(path, arguments);
+            if (!process.waitForStarted(budget()) || process.write(bytes) != bytes.size())
+                return false;
+            process.closeWriteChannel();
+            if (!process.waitForFinished(budget()))
+            {
+                process.kill();
+                process.waitForFinished(1000);
+                return false;
+            }
+            if (process.exitStatus() != QProcess::NormalExit)
+                return false;
+            if (process.exitCode() == 0)
+                return true;
+            if (end - first == 1)
+            {
+                errors[indexes.at(first)] = QObject::tr("%1 rejected the outbound configuration.").arg(check.profile->displayName());
+                return true;
+            }
+            const int middle = first + (end - first) / 2;
+            return self(self, first, middle) && self(self, middle, end);
+        };
+        if (!run(run, 0, candidates.size()))
+            errors.fill(QObject::tr("Core validation failed or timed out."));
+        return errors;
+    }
+
+    QVector<QString> V2RayKernelInstance::ValidateSubscriptionOutbounds(const QJsonArray &outbounds)
+    {
+        if (outbounds.isEmpty())
+            return {};
+        const auto path = GlobalConfig.kernelConfig.KernelPath();
+        const auto assets = GlobalConfig.kernelConfig.AssetsPath();
+        if (const auto error = CheckKernelFiles(path, assets))
+            return QVector<QString>(outbounds.size(), *error);
+        QFutureWatcher<QVector<QString>> watcher;
+        QEventLoop loop;
+        QObject::connect(&watcher, &QFutureWatcher<QVector<QString>>::finished, &loop, &QEventLoop::quit);
+        watcher.setFuture(QtConcurrent::run(checkOutbounds, outbounds, path, assets));
+        if (!watcher.isFinished())
+            loop.exec(QEventLoop::ExcludeUserInputEvents);
+        if (path != GlobalConfig.kernelConfig.KernelPath() || assets != GlobalConfig.kernelConfig.AssetsPath())
+            return QVector<QString>(outbounds.size(), tr("The proxy core changed during validation. Please retry."));
+        return watcher.result();
     }
 
     KernelCheck V2RayKernelInstance::CheckConfiguration(const QString &path, const QString &corePath, const QString &assetsPath)

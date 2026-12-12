@@ -10,10 +10,11 @@ namespace Qv2rayPlugin
     // stay unchanged so existing plugins still work.
     struct SubscriptionRecord
     {
+        enum class Problem { None, ProviderId, Server, Credentials };
         QString link;
         QString sourceId;
         int position = 0;
-        bool invalid = false;
+        Problem problem = Problem::None;
     };
 
     class SubscriptionRecordProvider

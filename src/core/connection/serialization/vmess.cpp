@@ -261,8 +261,22 @@ namespace Qv2ray::core::connection
                 }                                                            //
             }
 
-            port = vmessConf["port"].toVariant().toInt();
-            aid = vmessConf.value(vmessConf.contains("aid") ? "aid" : "alterId").toVariant().toInt();
+            if (!vmessConf.value("id").isString() || id.trimmed().isEmpty() ||
+                (vmessConf.contains("scy") && (!vmessConf.value("scy").isString() ||
+                 (!vmessConf.value("scy").toString().isEmpty() && vmessConf.value("scy").toString() != scy))))
+            {
+                *errMessage = QObject::tr("Invalid VMess user ID or cipher.");
+                return default;
+            }
+            bool validPort = false, validAid = true;
+            port = vmessConf.value("port").toVariant().toString().toInt(&validPort);
+            const auto alterId = vmessConf.value(vmessConf.contains("aid") ? "aid" : "alterId");
+            aid = alterId.isUndefined() ? 0 : alterId.toVariant().toString().toInt(&validAid);
+            if (!validPort || port < 1 || port > 65535 || !validAid || aid < 0 || aid > 65535)
+            {
+                *errMessage = QObject::tr("Invalid VMess port or alterId.");
+                return default;
+            }
             //
             // Apply the settings.
             // User

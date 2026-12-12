@@ -82,13 +82,13 @@ def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False, st
     isolated = ["/usr/bin/sandbox-exec", "-p",
                 '(version 1)(allow default)(deny file-read* (subpath "/private/var/run/qv2ray-aio-tun")'
                 ' (subpath "/private/var/run/qv2ray-tun"))']
+    core = app / "Contents/Resources/vcore/xray"
     if subscription_test:
         runner = subscription_runner(subscription_test.resolve(strict=True), work, app)
-        subprocess.run([*isolated, runner], check=True, timeout=60,
-                       env=dict(app_env, QV2RAY_TEST_PLUGIN_DIR=str(plugins)))
+        subprocess.run([*isolated, runner], check=True, timeout=120,
+                       env=dict(app_env, QV2RAY_TEST_PLUGIN_DIR=str(plugins), QV2RAY_TEST_XRAY=str(core)))
     run_app = [*isolated, executable]
     subprocess.run([*run_app, "--version"], env=app_env, check=True)
-    core = app / "Contents/Resources/vcore/xray"
     user = work / "user"
     profile = user / "profile"
     (profile / "connections").mkdir(parents=True)

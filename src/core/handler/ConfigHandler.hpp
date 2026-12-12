@@ -33,6 +33,8 @@ namespace Qv2ray::core::handler
         int inUse = 0;
         int pendingReconnect = 0;
         int conflicts = 0;
+        QStringList issues;
+        void reject(int position, const QString &reason, int item = 0);
         QString summary() const;
     };
 

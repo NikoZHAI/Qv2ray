@@ -11,6 +11,7 @@ namespace Qv2ray::core::connection
     {
         CONFIGROOT Deserialize(const QString &ssUri, QString *alias, QString *errMessage)
         {
+            errMessage->clear();
             ShadowSocksServerObject server;
             QString d_name;
 
@@ -92,13 +93,19 @@ namespace Qv2ray::core::connection
                 server.password = userInfo.mid(userInfoSp + 1);
             }
 
+            if (!errMessage->isEmpty())
+                return CONFIGROOT{};
+            if (server.method.isEmpty() || server.password.isEmpty())
+            {
+                *errMessage = QObject::tr("Missing Shadowsocks method or password.");
+                return CONFIGROOT{};
+            }
             d_name = QUrl::fromPercentEncoding(d_name.toUtf8());
             CONFIGROOT root;
             OUTBOUNDS outbounds;
             outbounds.append(GenerateOutboundEntry(OUTBOUND_TAG_PROXY, "shadowsocks", GenerateShadowSocksOUT({ server }), {}));
             JADD(outbounds)
             *alias = alias->isEmpty() ? d_name : *alias + "_" + d_name;
-            LOG("Deduced alias: " + *alias);
             return root;
         }
 
