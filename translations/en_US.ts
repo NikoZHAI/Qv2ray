@@ -2441,6 +2441,46 @@ This option may be useful for some desktop environments without tray support.</s
         <source>An interrupted subscription update could not be restored. Check access to %1.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Cannot read %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid JSON in %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cannot write %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cannot create the connections directory.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid connection list in group %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid connection identifier in group %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Group %1 references missing node %2.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid route identifier in group %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Group %1 references missing route %2.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid connection entry %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>Qv2ray::Qv2rayWidgetApplication</name>

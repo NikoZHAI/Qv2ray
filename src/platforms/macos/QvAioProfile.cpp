@@ -30,27 +30,43 @@ static void storeObject(const QString &name, const QJsonObject &value)
 
 void CopyAioNodes(const QDir &old, const QDir &dest)
 {
-    const auto groups = readObject(old.filePath("groups.json"));
+    const auto sourceGroups = readObject(old.filePath("groups.json"));
+    auto groups = sourceGroups;
     const auto nodes = readObject(old.filePath("connections.json"));
     const auto routes = old.exists("routes.json") ? readObject(old.filePath("routes.json")) : QJsonObject{};
+    for (auto it = sourceGroups.begin(); it != sourceGroups.end(); ++it)
+    {
+        auto group = it.value().toObject();
+        const auto label = group.value("displayName").toString().isEmpty() ? it.key() : group.value("displayName").toString();
+        const auto members = group.value("connections");
+        if (!it.value().isObject() || (!members.isUndefined() && !members.isArray()))
+            throw QObject::tr("Invalid connection list in group %1.").arg(label);
+        // GroupObject omits defaults. Only an absent key denotes an empty list.
+        if (members.isUndefined())
+        {
+            group.insert("connections", QJsonArray{});
+            groups.insert(it.key(), group);
+        }
+        for (const auto &member : members.toArray())
+        {
+            if (!member.isString() || member.toString().isEmpty())
+                throw QObject::tr("Invalid connection identifier in group %1.").arg(label);
+            if (!nodes.value(member.toString()).isObject())
+                throw QObject::tr("Group %1 references missing node %2.").arg(label, member.toString());
+        }
+        const auto routeValue = group.value("routeConfigId");
+        if (!routeValue.isUndefined() && !routeValue.isString())
+            throw QObject::tr("Invalid route identifier in group %1.").arg(label);
+        const auto route = routeValue.toString();
+        if (!route.isEmpty() && route != "null" && !routes.value(route).isObject())
+            throw QObject::tr("Group %1 references missing route %2.").arg(label, route);
+    }
     if (!dest.mkdir("connections"))
         throw QObject::tr("Cannot create the connections directory.");
-    for (auto it = groups.begin(); it != groups.end(); ++it)
-    {
-        const auto group = it.value().toObject();
-        if (!group.value("connections").isArray())
-            throw QObject::tr("Invalid connection group.");
-        for (const auto &member : group.value("connections").toArray())
-            if (!nodes.value(member.toString()).isObject())
-                throw QObject::tr("A connection referenced by a group is missing.");
-        const auto route = group.value("routeConfigId").toString();
-        if (!route.isEmpty() && route != "null" && !routes.value(route).isObject())
-            throw QObject::tr("A route referenced by a group is missing.");
-    }
     for (auto it = nodes.begin(); it != nodes.end(); ++it)
     {
         if (!it.value().isObject() || it.key().isEmpty() || it.key().contains('/') || it.key().contains(QChar::Null))
-            throw QObject::tr("Invalid connection identifier.");
+            throw QObject::tr("Invalid connection entry %1.").arg(it.key());
         const auto path = "connections/" + it.key() + ".qv2ray.json";
         storeObject(dest.filePath(path), readObject(old.filePath(path)));
     }

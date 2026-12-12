@@ -1,8 +1,10 @@
 #define CATCH_CONFIG_MAIN
 #include "catch.hpp"
+#include "base/models/QvConfigIdentifier.hpp"
 #include "platforms/macos/QvAio.hpp"
 #include "platforms/macos/QvMacProxyReadback.hpp"
 #include <QFile>
+#include <QJsonDocument>
 #include <QTemporaryDir>
 
 static void put(const QDir &dir, const QString &name, const QByteArray &bytes)
@@ -40,6 +42,85 @@ TEST_CASE("Reject missing nodes during staged import")
     put(old, "groups.json", R"({"g":{"connections":["missing"]}})");
     put(old, "connections.json", "{}");
     REQUIRE_THROWS_AS(CopyAioNodes(old, QDir(snapshot.path())), QString);
+}
+
+TEST_CASE("AIO imports empty groups serialized by the legacy model and preserves their settings")
+{
+    QTemporaryDir source, snapshot;
+    QDir old(source.path()), copied(snapshot.path());
+    REQUIRE(old.mkdir("connections"));
+    GroupObject empty;
+    empty.displayName = "Default";
+    REQUIRE_FALSE(empty.toJson().contains("connections"));
+    GroupObject subscription;
+    subscription.displayName = "Empty feed";
+    subscription.isSubscription = true;
+    subscription.subscriptionOption.address = "https://example.test/feed";
+    subscription.subscriptionOption.IncludeKeywords = { "keep" };
+    subscription.routeConfigId = GroupRoutingId("r");
+    auto expected = subscription.toJson();
+    const auto bytes = QJsonDocument(QJsonObject{
+        { "000000000000", empty.toJson() }, { "feed", expected }, { "manual", QJsonObject{ { "connections", QJsonArray{ "node" } } } }
+    }).toJson();
+    put(old, "groups.json", bytes);
+    put(old, "connections.json", R"({"node":{"displayName":"example"}})");
+    put(old, "connections/node.qv2ray.json", R"({"outbounds":[]})");
+    put(old, "routes.json", R"({"r":{"displayName":"route"}})");
+    CopyAioNodes(old, copied);
+    QFile file(copied.filePath("groups.json"));
+    REQUIRE(file.open(QIODevice::ReadOnly));
+    const auto result = QJsonDocument::fromJson(file.readAll()).object();
+    expected["connections"] = QJsonArray{};
+    REQUIRE(result.value("feed").toObject() == expected);
+    REQUIRE(result.value("000000000000").toObject().value("connections") == QJsonArray{});
+    REQUIRE(copied.exists("connections/node.qv2ray.json"));
+    QFile original(old.filePath("groups.json"));
+    REQUIRE(original.open(QIODevice::ReadOnly));
+    REQUIRE(original.readAll() == bytes);
+}
+
+TEST_CASE("Only a missing list is accepted as an implicit empty group")
+{
+    for (const auto &bad : { QByteArray("null"), QByteArray(R"({"connections":null})"), QByteArray(R"({"connections":"not a list"})"),
+                             QByteArray(R"({"connections":[{}]})"), QByteArray(R"({"routeConfigId":42})"),
+                             QByteArray(R"({"routeConfigId":"unknown"})") })
+    {
+        QTemporaryDir source, snapshot;
+        QDir old(source.path()), copied(snapshot.path());
+        put(old, "connections.json", "{}");
+        put(old, "groups.json", "{\"broken-group\":" + bad + "}");
+        QString error;
+        try
+        {
+            CopyAioNodes(old, copied);
+        }
+        catch (const QString &message)
+        {
+            error = message;
+        }
+        REQUIRE(error.contains("broken-group"));
+        REQUIRE_FALSE(copied.exists("groups.json"));
+        REQUIRE_FALSE(copied.exists("connections"));
+    }
+}
+
+TEST_CASE("A missing profile file reports its path and never publishes a partial index")
+{
+    QTemporaryDir source, snapshot;
+    QDir old(source.path()), copied(snapshot.path());
+    put(old, "groups.json", R"({"g":{"connections":["node"]}})");
+    put(old, "connections.json", R"({"node":{}})");
+    QString error;
+    try
+    {
+        CopyAioNodes(old, copied);
+    }
+    catch (const QString &message)
+    {
+        error = message;
+    }
+    REQUIRE(error.contains("node.qv2ray.json"));
+    REQUIRE_FALSE(copied.exists("groups.json"));
 }
 
 TEST_CASE("Handover verifies empty and nonempty proxy settings using a private preference file")

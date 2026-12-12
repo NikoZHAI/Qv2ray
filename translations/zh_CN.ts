@@ -2525,6 +2525,46 @@ This option may be useful for some desktop environments without tray support.</s
       <source>An interrupted subscription update could not be restored. Check access to %1.</source>
       <translation>无法恢复上次中断的订阅更新，请检查 %1 的读写权限。</translation>
     </message>
+    <message>
+      <source>Cannot read %1</source>
+      <translation>无法读取 %1</translation>
+    </message>
+    <message>
+      <source>Invalid JSON in %1</source>
+      <translation>%1 的 JSON 格式错误。</translation>
+    </message>
+    <message>
+      <source>Cannot write %1</source>
+      <translation>无法写入 %1</translation>
+    </message>
+    <message>
+      <source>Cannot create the connections directory.</source>
+      <translation>无法创建节点目录。</translation>
+    </message>
+    <message>
+      <source>Invalid connection list in group %1.</source>
+      <translation>分组「%1」的节点列表格式错误。</translation>
+    </message>
+    <message>
+      <source>Invalid connection identifier in group %1.</source>
+      <translation>分组「%1」包含无效的节点标识。</translation>
+    </message>
+    <message>
+      <source>Group %1 references missing node %2.</source>
+      <translation>分组「%1」引用的节点 %2 不存在。</translation>
+    </message>
+    <message>
+      <source>Invalid route identifier in group %1.</source>
+      <translation>分组「%1」的路由标识格式错误。</translation>
+    </message>
+    <message>
+      <source>Group %1 references missing route %2.</source>
+      <translation>分组「%1」引用的路由 %2 不存在。</translation>
+    </message>
+    <message>
+      <source>Invalid connection entry %1.</source>
+      <translation>节点 %1 的索引条目无效。</translation>
+    </message>
   </context>
   <context>
     <name>Qv2ray::Qv2rayWidgetApplication</name>
