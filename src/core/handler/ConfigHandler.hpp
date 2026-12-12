@@ -11,7 +11,7 @@
 
 namespace Qv2ray::common::network
 {
-    class NetworkRequestHelper;
+    struct HttpResponse;
 }
 
 #define CheckValidId(id, returnValue)                                                                                                                \
@@ -20,6 +20,20 @@ namespace Qv2ray::common::network
 
 namespace Qv2ray::core::handler
 {
+    struct SubscriptionUpdateResult
+    {
+        enum class Status { Updated, Partial, Failed, Cancelled };
+        Status status = Status::Failed;
+        QString reason;
+        int added = 0;
+        int updated = 0;
+        int removed = 0;
+        int retained = 0;
+        int failed = 0;
+        int inUse = 0;
+        QString summary() const;
+    };
+
     class QvConfigHandler : public QObject
     {
         Q_OBJECT
@@ -139,7 +153,7 @@ namespace Qv2ray::core::handler
         //
         // Subscriptions
         void UpdateSubscriptionAsync(const GroupId &id);
-        bool UpdateSubscription(const GroupId &id);
+        SubscriptionUpdateResult UpdateSubscription(const GroupId &id);
         bool SetSubscriptionData(const GroupId &id, std::optional<bool> isSubscription = std::nullopt,
                                  const std::optional<QString> &address = std::nullopt, std::optional<float> updateInterval = std::nullopt);
         bool SetSubscriptionType(const GroupId &id, const QString &type);
@@ -169,7 +183,7 @@ namespace Qv2ray::core::handler
         void OnGroupRenamed(const GroupId &id, const QString &oldName, const QString &newName);
         void OnGroupDeleted(const GroupId &id, const QList<ConnectionId> &connections);
         //
-        void OnSubscriptionAsyncUpdateFinished(const GroupId &id);
+        void OnSubscriptionAsyncUpdateFinished(const GroupId &id, const SubscriptionUpdateResult &result);
         void OnConnected(const ConnectionGroupPair &id);
         void OnDisconnected(const ConnectionGroupPair &id);
         void OnKernelCrashed(const ConnectionGroupPair &id, const QString &errMessage);
@@ -187,7 +201,9 @@ namespace Qv2ray::core::handler
 
       private:
         bool startOrdinaryConnection(const ConnectionGroupPair &identifier);
-        bool p_CHUpdateSubscription(const GroupId &id, const QByteArray &data);
+        QSet<GroupId> updatingSubscriptions;
+        SubscriptionUpdateResult applySubscription(const GroupId &id, const SubscriptionConfigObject &options,
+                                                   const common::network::HttpResponse &response);
 
       private:
         int saveTimerId;

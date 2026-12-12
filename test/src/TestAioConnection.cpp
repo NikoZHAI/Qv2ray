@@ -7,6 +7,24 @@ using namespace Qv2ray::base;
 using Action = ConnectionAction;
 using State = QvTunClient::State;
 
+TEST_CASE("A subscription cannot remove a running or protected node")
+{
+    const ConnectionGroupPair node{ ConnectionId("active"), GroupId("group") };
+    ConnectionState view{ State::Disabled, node, {}, true, false, false, false, true };
+    REQUIRE(view.keepDuringSubscriptionUpdate(node.connectionId));
+    REQUIRE_FALSE(view.keepDuringSubscriptionUpdate(ConnectionId("old")));
+    view.ordinary.clear();
+    REQUIRE_FALSE(view.keepDuringSubscriptionUpdate(node.connectionId));
+    view.busy = true;
+    REQUIRE(view.keepDuringSubscriptionUpdate(node.connectionId));
+    for (const auto state : { State::Offline, State::Connected, State::AwaitingHandover, State::Unverified })
+    {
+        view = { state, {}, node, false, true, false, false, false };
+        REQUIRE(view.keepDuringSubscriptionUpdate(node.connectionId));
+        REQUIRE_FALSE(view.keepDuringSubscriptionUpdate(ConnectionId("old")));
+    }
+}
+
 TEST_CASE("Reconnect uses the running node and never opts into a pending TUN selection")
 {
     const ConnectionGroupPair ordinary{ ConnectionId("ordinary"), GroupId("local") };

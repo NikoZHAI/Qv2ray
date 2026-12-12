@@ -145,7 +145,7 @@ void ConnectionInfoWidget::OnConnectionModified(const ConnectionId &id)
 void ConnectionInfoWidget::OnConnectionModified_Pair(const ConnectionGroupPair &id)
 {
     if (id.connectionId == this->connectionId && id.groupId == this->groupId)
-        ShowDetails(id);
+        ShowDetails(ConnectionManager->GetConnections(id.groupId).contains(id.connectionId) ? id : ConnectionGroupPair{ NullConnectionId, id.groupId });
 }
 void ConnectionInfoWidget::OnGroupRenamed(const GroupId &id, const QString &oldName, const QString &newName)
 {

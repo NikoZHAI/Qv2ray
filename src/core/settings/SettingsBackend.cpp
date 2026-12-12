@@ -1,6 +1,7 @@
 #include "SettingsBackend.hpp"
 
 #include "base/Qv2rayLog.hpp"
+#include "core/handler/SubscriptionFiles.hpp"
 #include "utils/QvHelpers.hpp"
 
 #ifdef Q_OS_MACOS
@@ -244,6 +245,12 @@ namespace Qv2ray::core::config
             LOG("Created initial config file.");
         }
 
+        if (!handler::subscription::recover(QDir(QV2RAY_CONFIG_DIR)))
+        {
+            QvMessageBoxWarn(nullptr, QObject::tr("Cannot Start Qv2ray"),
+                             QObject::tr("An interrupted subscription update could not be restored. Check access to %1.").arg(QV2RAY_CONFIG_DIR));
+            return false;
+        }
         if (!QDir(QV2RAY_GENERATED_DIR).exists())
         {
             // The dir used to generate final config file, for V2Ray interaction.

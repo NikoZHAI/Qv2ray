@@ -10,7 +10,7 @@ function(ADD_QV2RAY_TEST TEST_NAME TEST_SOURCE)
         $<$<TARGET_EXISTS:qv2ray_baselib>:qv2ray_baselib>
         )
 
-    add_test(NAME QV2RAY_TEST_${TEST_NAME} COMMAND $<TARGET_FILE:${TEST_NAME}>)
+    add_test(NAME QV2RAY_TEST_${TEST_NAME} COMMAND ${ARGN} $<TARGET_FILE:${TEST_NAME}>)
 endfunction()
 
 ADD_QV2RAY_TEST(parse_ss_url src/core/connection/TestParseSS.cpp)
@@ -24,7 +24,8 @@ ADD_QV2RAY_TEST(realping src/components/latency/TestRealPing.cpp)
 
 if(APPLE AND NOT IOS)
     if(TARGET QvPlugin-BuiltinSubscriptionSupport AND TARGET QvPlugin-BuiltinProtocolSupport)
-        ADD_QV2RAY_TEST(subscriptions src/TestSubscriptions.cpp)
+        ADD_QV2RAY_TEST(subscriptions src/TestSubscriptions.cpp /usr/bin/sandbox-exec -p
+            "(version 1)(allow default)(deny file-read* (subpath \"/private/var/run/qv2ray-aio-tun\") (subpath \"/private/var/run/qv2ray-tun\"))")
         add_dependencies(subscriptions QvPlugin-BuiltinSubscriptionSupport QvPlugin-BuiltinProtocolSupport)
         target_compile_definitions(subscriptions PRIVATE
             QV_TEST_PLUGIN_DIR="$<TARGET_FILE_DIR:QvPlugin-BuiltinSubscriptionSupport>")

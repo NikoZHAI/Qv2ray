@@ -32,6 +32,14 @@ namespace Qv2ray::platforms::macos
         bool restoring;
         bool ready;
 
+        bool keepDuringSubscriptionUpdate(const base::ConnectionId &id) const
+        {
+            // During handover the daemon may not have reported the new target yet.
+            if (busy || state == State::Enabling || state == State::Connecting || state == State::Disabling)
+                return true;
+            return ordinary.connectionId == id || (hasSession && (tunnel.isEmpty() || tunnel.connectionId == id));
+        }
+
         // Reapplying settings must never consume a pending mode selection.
         // A protected handover can only be resumed by an explicit action.
         base::ConnectionGroupPair reconnectTarget() const

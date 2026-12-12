@@ -30,7 +30,10 @@ namespace Qv2ray::components
             return;
         const auto &updateChannel = GlobalConfig.updateConfig.updateChannel;
         LOG("Start checking update for channel ID: " + QSTRN(updateChannel));
-        requestHelper->AsyncHttpGet(UpdateChannelLink[updateChannel], &QvUpdateChecker::VersionUpdate);
+        NetworkRequestHelper::AsyncHttpGet(UpdateChannelLink[updateChannel], this, [](const HttpResponse &response) {
+            if (response.error.isEmpty())
+                VersionUpdate(response.data);
+        });
 #endif
     }
 

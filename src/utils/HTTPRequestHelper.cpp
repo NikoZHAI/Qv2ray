@@ -4,6 +4,7 @@
 
 #include <QByteArray>
 #include <QNetworkProxy>
+#include <QTimer>
 
 #define QV_MODULE_NAME "NetworkCore"
 
@@ -62,50 +63,40 @@ namespace Qv2ray::common::network
         request.setHeader(QNetworkRequest::KnownHeaders::UserAgentHeader, ua);
     }
 
-    QByteArray NetworkRequestHelper::HttpGet(const QUrl &url)
+    HttpResponse NetworkRequestHelper::HttpGet(const QUrl &url)
     {
-        QNetworkRequest request;
-        QNetworkAccessManager accessManager;
-        request.setUrl(url);
-        setAccessManagerAttributes(request, accessManager);
-        auto _reply = accessManager.get(request);
-        //
-        {
-            QEventLoop loop;
-            QObject::connect(&accessManager, &QNetworkAccessManager::finished, &loop, &QEventLoop::quit);
-            loop.exec();
-        }
-        //
-        // Data or timeout?
-        LOG(_reply->errorString());
-        auto data = _reply->readAll();
-        return data;
+        HttpResponse response;
+        QEventLoop loop;
+        AsyncHttpGet(url, &loop, [&](const HttpResponse &reply) {
+            response = reply;
+            loop.quit();
+        });
+        loop.exec();
+        return response;
     }
 
-    void NetworkRequestHelper::AsyncHttpGet(const QString &url, std::function<void(const QByteArray &)> funcPtr)
+    void NetworkRequestHelper::AsyncHttpGet(const QUrl &url, QObject *context, std::function<void(const HttpResponse &)> callback)
     {
-        QNetworkRequest request;
-        request.setUrl(url);
-        auto accessManagerPtr = new QNetworkAccessManager();
-        setAccessManagerAttributes(request, *accessManagerPtr);
-        auto reply = accessManagerPtr->get(request);
-        QObject::connect(reply, &QNetworkReply::finished, [=]() {
-            {
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
-                bool h2Used = reply->attribute(QNetworkRequest::Http2WasUsedAttribute).toBool();
-#else
-                bool h2Used = reply->attribute(QNetworkRequest::HTTP2WasUsedAttribute).toBool();
-#endif
-                if (h2Used)
-                    DEBUG("HTTP/2 was used.");
-
-                if (reply->error() != QNetworkReply::NoError)
-                    LOG("Network error: " + QString(QMetaEnum::fromType<QNetworkReply::NetworkError>().key(reply->error())));
-
-                funcPtr(reply->readAll());
-                accessManagerPtr->deleteLater();
-            }
+        QNetworkRequest request(url);
+        auto *manager = new QNetworkAccessManager(context);
+        setAccessManagerAttributes(request, *manager);
+        auto *reply = manager->get(request);
+        QTimer::singleShot(30000, reply, [reply] {
+            if (reply->isRunning())
+                reply->abort();
+        });
+        QObject::connect(reply, &QNetworkReply::finished, context, [manager, reply, callback = std::move(callback)] {
+            // Never interpret a partial transfer or an error page as the whole subscription.
+            HttpResponse response;
+            const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (code && (code < 200 || code >= 300 || code == 206))
+                response.error = tr("Subscription download failed (HTTP %1).").arg(code);
+            else if (reply->error() != QNetworkReply::NoError)
+                response.error = tr("Subscription download failed (network error %1).").arg(int(reply->error()));
+            else
+                response.data = reply->readAll();
+            manager->deleteLater();
+            callback(response);
         });
     }
-
 } // namespace Qv2ray::common::network

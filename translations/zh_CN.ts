@@ -2521,6 +2521,10 @@ This option may be useful for some desktop environments without tray support.</s
       <source>Unsupported XHTTP mode. Use auto, packet-up, stream-up or stream-one.</source>
       <translation>不支持此 XHTTP 模式。请选择 auto、packet-up、stream-up 或 stream-one。</translation>
     </message>
+    <message>
+      <source>An interrupted subscription update could not be restored. Check access to %1.</source>
+      <translation>无法恢复上次中断的订阅更新，请检查 %1 的读写权限。</translation>
+    </message>
   </context>
   <context>
     <name>Qv2ray::Qv2rayWidgetApplication</name>
@@ -2661,6 +2665,102 @@ This option may be useful for some desktop environments without tray support.</s
     <message>
       <source>A subscription plugin is missing?</source>
       <translation>缺少订阅插件？</translation>
+    </message>
+    <message>
+      <source>Recovered connection %1</source>
+      <translation>已恢复的节点 %1</translation>
+    </message>
+    <message>
+      <source>Cannot save connections</source>
+      <translation>无法保存节点</translation>
+    </message>
+    <message>
+      <source>Could not write the connection index in %1.</source>
+      <translation>无法写入 %1 中的节点索引。</translation>
+    </message>
+    <message>
+      <source>Cannot remove connection</source>
+      <translation>无法移除节点</translation>
+    </message>
+    <message>
+      <source>Could not remove %1. The node was kept.</source>
+      <translation>无法删除 %1，已保留该节点。</translation>
+    </message>
+    <message>
+      <source>Cannot save connection</source>
+      <translation>无法保存节点</translation>
+    </message>
+    <message>
+      <source>Could not write %1.</source>
+      <translation>无法写入 %1。</translation>
+    </message>
+    <message>
+      <source>Subscription update failed. %1</source>
+      <translation>订阅更新失败。%1</translation>
+    </message>
+    <message>
+      <source>Subscription update cancelled. %1</source>
+      <translation>已取消订阅更新。%1</translation>
+    </message>
+    <message>
+      <source>Subscription updated.</source>
+      <translation>订阅更新成功。</translation>
+    </message>
+    <message>
+      <source>Partial update.</source>
+      <translation>订阅部分更新成功。</translation>
+    </message>
+    <message>
+      <source>Added %1, updated %2, removed %3, kept %4, failed %5.</source>
+      <translation>新增 %1，更新 %2，移除 %3，保留 %4，失败 %5。</translation>
+    </message>
+    <message>
+      <source>Kept %1 in-use nodes. Review them after disconnecting.</source>
+      <translation>已保留 %1 个正在使用的节点，断开后可在下次完整更新时确认移除。</translation>
+    </message>
+    <message>
+      <source>This subscription is already updating.</source>
+      <translation>该订阅正在更新，请勿重复操作。</translation>
+    </message>
+    <message>
+      <source>This group is no longer a subscription.</source>
+      <translation>该分组已不再是订阅组。</translation>
+    </message>
+    <message>
+      <source>The subscription changed during the update. Please retry.</source>
+      <translation>更新期间订阅已发生变化，请重试。</translation>
+    </message>
+    <message>
+      <source>The subscription was empty. Your nodes were kept.</source>
+      <translation>订阅返回空内容，原有节点已保留。</translation>
+    </message>
+    <message>
+      <source>No enabled plugin supports this subscription type.</source>
+      <translation>找不到支持该订阅类型的插件，请检查订阅插件是否已启用。</translation>
+    </message>
+    <message>
+      <source>All nodes were filtered out. Your nodes were kept.</source>
+      <translation>全部节点均被过滤，原有节点已保留。</translation>
+    </message>
+    <message>
+      <source>No valid nodes were decoded. Your nodes were kept.</source>
+      <translation>未解析到有效节点，原有节点已保留。</translation>
+    </message>
+    <message>
+      <source>Apply %1 valid nodes to %2?</source>
+      <translation>将 %1 个有效节点应用到「%2」吗？</translation>
+    </message>
+    <message>
+      <source>Remove %1 nodes no longer listed in %2? Choosing No keeps them in this group.</source>
+      <translation>有 %1 个节点已从「%2」下架，是否移除？选择「否」可在原组保留这些节点。</translation>
+    </message>
+    <message>
+      <source>Could not save subscription files. Check the profile directory and retry.</source>
+      <translation>订阅文件保存失败，请检查配置目录的读写权限后重试。</translation>
+    </message>
+    <message>
+      <source>Some entries were invalid or unsupported. No old nodes were removed.</source>
+      <translation>部分条目无效或不受支持，本次未移除任何旧节点。</translation>
     </message>
   </context>
   <context>
@@ -4175,6 +4275,17 @@ Maybe you have downloaded the wrong core?</source>
     <message>
       <source>Unsupported TLS fingerprint for TUN</source>
       <translation>TUN 暂不支持此 TLS 指纹，请检查节点设置或使用普通代理。</translation>
+    </message>
+  </context>
+  <context>
+    <name>Qv2ray::common::network::NetworkRequestHelper</name>
+    <message>
+      <source>Subscription download failed (HTTP %1).</source>
+      <translation>订阅下载失败（HTTP %1）。</translation>
+    </message>
+    <message>
+      <source>Subscription download failed (network error %1).</source>
+      <translation>订阅下载失败（网络错误 %1）。</translation>
     </message>
   </context>
 </TS>

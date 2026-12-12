@@ -8,6 +8,12 @@
 
 namespace Qv2ray::common::network
 {
+    struct HttpResponse
+    {
+        QByteArray data;
+        QString error;
+    };
+
     class NetworkRequestHelper : QObject
     {
         Q_OBJECT
@@ -15,8 +21,8 @@ namespace Qv2ray::common::network
         ~NetworkRequestHelper(){};
 
       public:
-        static void AsyncHttpGet(const QString &url, std::function<void(const QByteArray &)> funcPtr);
-        static QByteArray HttpGet(const QUrl &url);
+        static void AsyncHttpGet(const QUrl &url, QObject *context, std::function<void(const HttpResponse &)> callback);
+        static HttpResponse HttpGet(const QUrl &url);
 
       private:
         static void setAccessManagerAttributes(QNetworkRequest &request, QNetworkAccessManager &accessManager);

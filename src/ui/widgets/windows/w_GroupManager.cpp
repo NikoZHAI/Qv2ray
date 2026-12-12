@@ -49,6 +49,8 @@ GroupManager::GroupManager(QWidget *parent) : QvDialog("GroupManager", parent)
         if (!pluginInfo->hasComponent(COMPONENT_SUBSCRIPTION_ADAPTER))
             continue;
         const auto subscriptionAdapterInterface = pluginInfo->pluginInterface->GetSubscriptionAdapter();
+        if (!subscriptionAdapterInterface)
+            continue;
         const auto types = subscriptionAdapterInterface->SupportedSubscriptionTypes();
         for (const auto &type : types)
         {
@@ -307,9 +309,13 @@ void GroupManager::on_updateButton_clicked()
     {
         this->setEnabled(false);
         qApp->processEvents();
-        ConnectionManager->UpdateSubscription(currentGroupId);
+        const auto result = ConnectionManager->UpdateSubscription(currentGroupId);
         this->setEnabled(true);
         on_groupList_itemClicked(groupList->currentItem());
+        if (result.status == SubscriptionUpdateResult::Status::Failed || result.status == SubscriptionUpdateResult::Status::Partial)
+            QvMessageBoxWarn(this, tr("Update Subscription"), result.summary());
+        else
+            QvMessageBoxInfo(this, tr("Update Subscription"), result.summary());
     }
 }
 

@@ -2437,6 +2437,10 @@ This option may be useful for some desktop environments without tray support.</s
       <source>Unsupported XHTTP mode. Use auto, packet-up, stream-up or stream-one.</source>
       <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>An interrupted subscription update could not be restored. Check access to %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>Qv2ray::Qv2rayWidgetApplication</name>
@@ -2579,6 +2583,102 @@ This option may be useful for some desktop environments without tray support.</s
     </message>
     <message>
         <source>A subscription plugin is missing?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Recovered connection %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cannot save connections</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not write the connection index in %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cannot remove connection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not remove %1. The node was kept.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cannot save connection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not write %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Subscription update failed. %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Subscription update cancelled. %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Subscription updated.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Partial update.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Added %1, updated %2, removed %3, kept %4, failed %5.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Kept %1 in-use nodes. Review them after disconnecting.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This subscription is already updating.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This group is no longer a subscription.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The subscription changed during the update. Please retry.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The subscription was empty. Your nodes were kept.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No enabled plugin supports this subscription type.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>All nodes were filtered out. Your nodes were kept.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No valid nodes were decoded. Your nodes were kept.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Apply %1 valid nodes to %2?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove %1 nodes no longer listed in %2? Choosing No keeps them in this group.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not save subscription files. Check the profile directory and retry.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Some entries were invalid or unsupported. No old nodes were removed.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -4087,6 +4187,17 @@ Maybe you have downloaded the wrong core?</source>
     <message>
       <source>Unsupported TLS fingerprint for TUN</source>
       <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>Qv2ray::common::network::NetworkRequestHelper</name>
+    <message>
+        <source>Subscription download failed (HTTP %1).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Subscription download failed (network error %1).</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 </TS>
