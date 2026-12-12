@@ -207,14 +207,11 @@ namespace Qv2ray::core::connection
         else if (!val.isEmpty())                                                                                                                     \
         {                                                                                                                                            \
             key = val.first();                                                                                                                       \
-            DEBUG("Using key \"" #key "\" from the first candidate list: " + key);                                                                   \
         }                                                                                                                                            \
         else                                                                                                                                         \
         {                                                                                                                                            \
             *errMessage = QObject::tr(#key " does not exist.");                                                                                      \
             LOG("Cannot process \"" #key "\" since it's not included in the json object.");                                                          \
-            LOG(" --> values: " + val.join(";"));                                                                                                    \
-            LOG(" --> PS: " + ps);                                                                                                                   \
         }                                                                                                                                            \
     }
 

@@ -51,6 +51,50 @@ TEST_CASE("Reconnect uses the running node and never opts into a pending TUN sel
     }
 }
 
+TEST_CASE("Explicit reconnect only uses saved history while idle and cannot downgrade protected sessions")
+{
+    using Mode = Qv2ray::base::config::LastConnectionMode;
+    using Request = ReconnectRequest;
+    const ConnectionGroupPair saved{ ConnectionId("saved"), GroupId("local") };
+    const ConnectionGroupPair active{ ConnectionId("active"), GroupId("other") };
+    ConnectionState view{ State::Disabled, {}, {}, false, false, false, false, true };
+    for (bool checked : { false, true })
+    {
+        view.selected = checked;
+        const auto tunnel = view.explicitReconnect(saved, Mode::Tun, true);
+        REQUIRE(tunnel.action == Request::Tun);
+        REQUIRE(tunnel.target == saved);
+        const auto ordinary = view.explicitReconnect(saved, Mode::Ordinary, true);
+        REQUIRE(ordinary.action == Request::Ordinary);
+        REQUIRE(ordinary.target == saved);
+    }
+    REQUIRE(view.explicitReconnect({}, Mode::Tun, true).action == Request::MissingNode);
+    REQUIRE(view.explicitReconnect(saved, Mode::Unknown, true).action == Request::UnknownMode);
+    view.ordinary = active;
+    REQUIRE(view.explicitReconnect(saved, Mode::Tun, true).action == Request::Ordinary);
+    REQUIRE(view.explicitReconnect(saved, Mode::Tun, true).target == active);
+    view = { State::Connected, {}, active, false, true, false, false, false };
+    REQUIRE(view.explicitReconnect(saved, Mode::Ordinary, true).action == Request::Tun);
+    REQUIRE(view.explicitReconnect(saved, Mode::Ordinary, true).target == active);
+    view.restoring = true;
+    REQUIRE(view.explicitReconnect(saved, Mode::Ordinary, true).action == Request::Busy);
+    view.restoring = false;
+    for (auto state : { State::Enabling, State::Connecting, State::Disabling })
+    {
+        view.state = state;
+        REQUIRE(view.explicitReconnect(saved, Mode::Ordinary, true).action == Request::Busy);
+    }
+    for (auto state : { State::AwaitingHandover, State::Unverified })
+    {
+        view.state = state;
+        REQUIRE(view.explicitReconnect(saved, Mode::Ordinary, true).action == Request::Protected);
+    }
+    view = { State::Unavailable, {}, {}, false, false, false, false, false };
+    REQUIRE(view.explicitReconnect(saved, Mode::Ordinary, true).action == Request::WaitForStatus);
+    REQUIRE(view.explicitReconnect(saved, Mode::Tun, false).action == Request::NotReady);
+    REQUIRE(view.explicitReconnect(saved, Mode::Ordinary, false).action == Request::Ordinary);
+}
+
 TEST_CASE("Saving connection counters preserves missing values and nonzero totals across restarts")
 {
     auto node = ConnectionObject::fromJson(QJsonObject{ { "displayName", "local" } });

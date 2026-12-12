@@ -94,7 +94,12 @@ namespace Qv2ray::core::handler
     {
         const auto details = issues.isEmpty() ? QString{} : NEWLINE + issues.mid(0, 3).join(NEWLINE);
         if (status == Status::Failed)
-            return QvConfigHandler::tr("Subscription update failed. %1").arg(reason) + details;
+        {
+            auto text = QvConfigHandler::tr("Subscription update failed. %1").arg(reason);
+            if (failed)
+                text += " " + QvConfigHandler::tr("Failed entries: %1.").arg(failed);
+            return text + details;
+        }
         if (status == Status::Cancelled)
             return QvConfigHandler::tr("Subscription update cancelled. %1").arg(reason).trimmed();
         const auto title = status == Status::Updated ? QvConfigHandler::tr("Subscription updated.") : QvConfigHandler::tr("Partial update.");
@@ -210,7 +215,7 @@ namespace Qv2ray::core::handler
             if (record.problem != SubscriptionRecord::Problem::None)
             {
                 result.reject(record.position, record.problem == SubscriptionRecord::Problem::Credentials
-                                                   ? QObject::tr("Missing Shadowsocks method or password.")
+                                                   ? QObject::tr("Missing or invalid Shadowsocks method or password.")
                                                    : QObject::tr("Invalid server address or port."));
                 continue;
             }
@@ -240,7 +245,10 @@ namespace Qv2ray::core::handler
                                   original.subscriptionBindings.value(cid.toString()), cid });
             seen.insert(cid);
         }
-        auto unmatched = subscription::matchNodes(existing, incoming);
+        QSet<QString> declaredSources;
+        for (auto it = sourceCounts.cbegin(); it != sourceCounts.cend(); ++it)
+            declaredSources.insert(subscription::sourceKey(options, it.key()));
+        auto unmatched = subscription::matchNodes(existing, incoming, declaredSources);
         for (auto it = incoming.begin(); it != incoming.end();)
         {
             if (!it->ambiguous)

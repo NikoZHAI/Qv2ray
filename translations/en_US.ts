@@ -606,6 +606,10 @@ It cannot be a private address.</source>
         <source>Import as Complex Config</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Some nodes were skipped</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>InboundEditor</name>
@@ -2489,6 +2493,106 @@ This option may be useful for some desktop environments without tray support.</s
         <source>Conflicting WebSocket Host values. Keep only one Host in the node settings.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>%1 rejected the outbound configuration.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Core validation failed or timed out.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not identify the configured proxy core.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Expected a server object.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>HTTP or SOCKS authentication requires both a username and a password.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid Shadowsocks 2022 key encoding or length.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid VLESS encryption or flow.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid VMess cipher or alterId.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid VMess or VLESS user ID.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid VMess port or alterId.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid VMess user ID or cipher.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid VMess user, address or port.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid or empty SSD subscription.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid outbound protocol or settings.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid proxy user list.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid server address or port.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Missing or invalid Shadowsocks method or password.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Missing outbound configuration.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Missing proxy server.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No enabled plugin can validate this outbound.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>SSD server %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This Shadowsocks 2022 method requires a single key.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unsupported Shadowsocks 2022 method.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unsupported transport security type.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>VLESS Vision requires TLS or REALITY.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>Qv2ray::Qv2rayWidgetApplication</name>
@@ -2729,6 +2833,78 @@ This option may be useful for some desktop environments without tray support.</s
         <source>Some entries were invalid or unsupported. No old nodes were removed.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>A connection change or network recovery is in progress. Wait for it to finish.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ambiguous subscription identities. Your nodes were kept.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cannot reconnect</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cannot save settings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cannot uniquely identify this account.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not clear the last connection.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not save the last connection and its mode.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Entry %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Failed entries: %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid or duplicate provider ID.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid or unsupported share link.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Resolve the protected TUN session before reconnecting.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Saved changes to %1 active nodes. They take effect on reconnect.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Skipped %1 entries with ambiguous identities.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The TUN service did not report its status in time. Reconnect was cancelled.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The TUN service is not ready. Check its status before reconnecting.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The last connection mode is unknown. Connect manually once before using --reconnect.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The last node is unavailable in its original group. Select a node and connect manually.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>Qv2ray::core::kernel::APIWorker</name>
@@ -2836,6 +3012,10 @@ Maybe you have downloaded the wrong core?</source>
     <message>
       <source>Could not read the core configuration.</source>
       <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The proxy core changed during validation. Please retry.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

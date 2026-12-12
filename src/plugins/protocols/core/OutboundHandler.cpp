@@ -84,16 +84,27 @@ const QPair<QString, QJsonObject> BuiltinSerializer::DeserializeOutbound(const Q
     if (link.startsWith("http://") || link.startsWith("socks://"))
     {
         const QUrl url = link;
+        // Do not silently turn an explicitly authenticated URL into an
+        // anonymous proxy if either side of user:password is empty.
+        const auto user = url.userName(QUrl::FullyDecoded);
+        const auto password = url.password(QUrl::FullyDecoded);
+        if (!url.isValid() || url.host().isEmpty() || url.port() < 1)
+        {
+            *errorMessage = QObject::tr("Invalid server address or port.");
+            return {};
+        }
+        if (url.authority(QUrl::FullyEncoded).contains('@') && (user.isEmpty() || password.isEmpty()))
+        {
+            *errorMessage = QObject::tr("HTTP or SOCKS authentication requires both a username and a password.");
+            return {};
+        }
         QJsonObject root;
         QJsonIO::SetValue(root, url.host(), "servers", 0, "address");
         QJsonIO::SetValue(root, url.port(), "servers", 0, "port");
-        if (!url.userName().isEmpty())
+        if (!user.isEmpty())
         {
-            QJsonIO::SetValue(root, url.userName(), "servers", 0, "users", 0, "user");
-        }
-        if (!url.password().isEmpty())
-        {
-            QJsonIO::SetValue(root, url.password(), "servers", 0, "users", 0, "pass");
+            QJsonIO::SetValue(root, user, "servers", 0, "users", 0, "user");
+            QJsonIO::SetValue(root, password, "servers", 0, "users", 0, "pass");
         }
         return { url.scheme(), root };
     }

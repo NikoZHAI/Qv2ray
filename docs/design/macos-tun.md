@@ -257,11 +257,11 @@ python3 tools/macos-aio/build.py --qt-build "$qt_build" --xray-dir "$xray_releas
 
 编辑器只写回实际修改的字段。更换出站协议会切换到新协议的设置。未在表单中展示的参数可以在 JSON 编辑器中修改。分享链接只能携带相应格式能表达的字段，请保留原始配置作为备份。
 
-安装包回归测试解包到临时目录，采用独立配置、本地 VMess 服务和 HTTP 回显服务。第一条从包内加载协议和订阅插件，在回环地址上验证 Basic Base64 和 SIP008 更新，再用内置 Xray 恢复缺少索引的节点，核对两次启动后的正常退出和累计流量。后两条供已有对应版本外置核心时使用。4.27.5 与新版 Xray 在本地测试中出现了 VMess 认证不兼容，最后一条单独验证同版本的客户端与服务端。详见[稳定性修复与验收记录](macos-aio-stability.md)。
+安装包回归测试解包到临时目录，采用独立配置、本地 VMess 服务和 HTTP 回显服务。第一条从包内加载协议和订阅插件，在回环地址上验证 Basic Base64 和 SIP008 更新，再用内置 Xray 恢复缺少索引的节点，核对两次启动后的正常退出和累计流量。后两条供已有对应版本外置核心时使用。4.27.5 与新版 Xray 在本地测试中出现了 VMess 认证不兼容，最后一条单独验证同版本的客户端与服务端。加上 `--reconnect` 后，脚本会关闭测试配置的自动连接，验证冷启动与运行中显式重连。详见[第二轮稳定性更新与验收记录](macos-aio-stability-round2.md)及[首轮记录](macos-aio-stability.md)。
 
 ```sh
 python3 test/macos/aio_package_smoke.py ../dist/Qv2ray-AIO.pkg \
-  --subscription-test "$qt_build/test/subscriptions" --recover-index --stats-api
+  --subscription-test "$qt_build/test/subscriptions" --recover-index --stats-api --reconnect
 python3 test/macos/aio_package_smoke.py ../dist/Qv2ray-AIO.pkg --external-v2ray "$v2ray5" --stats-api
 python3 test/macos/aio_package_smoke.py ../dist/Qv2ray-AIO.pkg --external-v2ray "$v2ray427" --legacy-server --stats-api
 ```

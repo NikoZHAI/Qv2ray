@@ -74,7 +74,7 @@ namespace Qv2ray::core::handler::subscription
         return QString::fromLatin1(digest(QJsonDocument(QJsonArray{ options.address, options.type, providerId })).toHex());
     }
 
-    QSet<ConnectionId> matchNodes(const QList<Node> &existing, QList<Node> &incoming)
+    QSet<ConnectionId> matchNodes(const QList<Node> &existing, QList<Node> &incoming, const QSet<QString> &declaredSources)
     {
         QSet<ConnectionId> unmatched;
         QVector<Identity> oldKeys, newKeys;
@@ -120,8 +120,11 @@ namespace Qv2ray::core::handler::subscription
         // alone must be unique in both directions, even if the list is reordered.
         const auto pass = [&](const auto &key, bool identical = false) {
             QHash<QByteArray, QList<int>> oldByKey, newByKey;
+            // A rejected, duplicate or filtered record still claims its own
+            // provider ID. A different row must never inherit that binding by
+            // falling back to a shared password or an identical configuration.
             for (int i = 0; i < existing.size(); ++i)
-                if (unmatched.contains(existing.at(i).id))
+                if (unmatched.contains(existing.at(i).id) && !declaredSources.contains(existing.at(i).source))
                     oldByKey[key(existing.at(i), oldKeys.at(i))].append(i);
             for (int i = 0; i < incoming.size(); ++i)
                 if (incoming.at(i).id == NullConnectionId && !incoming.at(i).ambiguous)

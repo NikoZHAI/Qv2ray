@@ -97,7 +97,7 @@ namespace Qv2ray::core::connection
                 return CONFIGROOT{};
             if (server.method.isEmpty() || server.password.isEmpty())
             {
-                *errMessage = QObject::tr("Missing Shadowsocks method or password.");
+                *errMessage = QObject::tr("Missing or invalid Shadowsocks method or password.");
                 return CONFIGROOT{};
             }
             d_name = QUrl::fromPercentEncoding(d_name.toUtf8());

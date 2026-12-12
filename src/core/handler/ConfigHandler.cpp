@@ -472,15 +472,16 @@ namespace Qv2ray::core::handler
     // restarts must only reapply a running connection, even with TUN selected.
     bool QvConfigHandler::ReconnectLastConnection()
     {
-        using State = platforms::macos::QvTunClient::State;
+        using Request = platforms::macos::ReconnectRequest;
         const auto reject = [](const QString &reason) {
             QvMessageBoxWarn(nullptr, tr("Cannot reconnect"), reason);
             return false;
         };
-        const auto view = ConnectionState();
-        if (reconnectWait.isActive() || tunClient->IsTransitioning() || view.restoring)
+        const auto request = ConnectionState().explicitReconnect(GlobalConfig.lastConnectedId, GlobalConfig.lastConnectedMode,
+                                                                  tunClient->ProtectionStatusExpected());
+        if (reconnectWait.isActive() || request.action == Request::Busy)
             return reject(tr("A connection change or network recovery is in progress. Wait for it to finish."));
-        if (view.state == State::Unavailable && tunClient->ProtectionStatusExpected())
+        if (request.action == Request::WaitForStatus)
         {
             // On cold launch the daemon may already own the connection.
             reconnectWait.start(4000);
@@ -488,24 +489,15 @@ namespace Qv2ray::core::handler
             return true;
         }
 
-        auto target = view.reconnectTarget();
-        auto mode = view.hasSession ? LastConnectionMode::Tun : LastConnectionMode::Ordinary;
-        if (target.isEmpty())
-        {
-            if (view.hasSession)
-                return reject(tr("Resolve the protected TUN session before reconnecting."));
-            target = GlobalConfig.lastConnectedId;
-            mode = GlobalConfig.lastConnectedMode;
-        }
-        if (!canReconnect(target))
-            return reject(tr("The last node is unavailable in its original group. Select a node and connect manually."));
-        if (mode == LastConnectionMode::Ordinary)
-            return startOrdinaryConnection(target);
-        if (mode != LastConnectionMode::Tun)
+        if (request.action == Request::Protected)
+            return reject(tr("Resolve the protected TUN session before reconnecting."));
+        if (request.action == Request::UnknownMode)
             return reject(tr("The last connection mode is unknown. Connect manually once before using --reconnect."));
-        if (!view.hasSession && !view.ready)
+        if (request.action == Request::NotReady)
             return reject(tr("The TUN service is not ready. Check its status before reconnecting."));
-        return EnableTun(target);
+        if (request.action == Request::MissingNode || !canReconnect(request.target))
+            return reject(tr("The last node is unavailable in its original group. Select a node and connect manually."));
+        return request.action == Request::Tun ? EnableTun(request.target) : startOrdinaryConnection(request.target);
     }
 #endif
 

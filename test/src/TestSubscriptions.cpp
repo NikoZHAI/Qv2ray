@@ -689,6 +689,43 @@ TEST_CASE_METHOD(Fixture, "SIP008 server IDs are scoped to one subscription and 
         REQUIRE(app.removalsAsked == 0);
         REQUIRE(StringFromFile(path(id)).contains("local-test"));
     }
+    SECTION("An unbound row cannot claim a provider ID whose own entry was rejected")
+    {
+        REQUIRE(update().added == 1);
+        const auto id = nodes().first();
+        const auto before = StringFromFile(path(id));
+        const auto binding = ConnectionManager->GetGroupMetaObject(group).subscriptionBindings.value(id.toString());
+        auto provider = QJsonDocument::fromJson(bound).object()["servers"].toArray().first().toObject();
+        auto unbound = provider;
+        unbound.remove("id");
+        unbound["server"] = "192.0.2.7";
+        auto independent = provider;
+        independent["id"] = "provider-2";
+        independent["password"] = "other";
+        QJsonArray entries{ independent, unbound };
+        SECTION("duplicate provider IDs") { entries << provider << provider; }
+        SECTION("invalid credentials")
+        {
+            provider.remove("password");
+            entries << provider;
+        }
+        SECTION("invalid method containing the password separator")
+        {
+            provider["method"] = "aes-256-gcm:invalid";
+            entries << provider;
+        }
+        body = QJsonDocument(QJsonObject{ { "servers", entries } }).toJson();
+        const auto result = update();
+        REQUIRE(result.status == Status::Partial);
+        REQUIRE(result.added == 1);
+        REQUIRE(result.updated == 0);
+        REQUIRE(result.retained == 1);
+        REQUIRE(result.conflicts >= 1);
+        REQUIRE(app.removalsAsked == 0);
+        restart();
+        REQUIRE(StringFromFile(path(id)) == before);
+        REQUIRE(ConnectionManager->GetGroupMetaObject(group).subscriptionBindings.value(id.toString()) == binding);
+    }
     SECTION("Changing subscription address invalidates the mapping")
     {
         REQUIRE(update().added == 1);
@@ -717,6 +754,7 @@ TEST_CASE_METHOD(Fixture, "SIP008 rejects missing secrets before matching or wri
     const auto groups = StringFromFile(profile.filePath("groups.json"));
     for (const auto &invalid : { QByteArray(original).replace(",\"password\":\"local-test\"", ""),
                                  QByteArray(original).replace("local-test", ""),
+                                 QByteArray(original).replace("aes-256-gcm", "aes-256-gcm:invalid"),
                                  QByteArray(original).replace("aes-256-gcm", "2022-blake3-aes-128-gcm"),
                                  QByteArray(original).replace("8443", "0"), QByteArray(original).replace("8443", "65536") })
     {
@@ -725,6 +763,7 @@ TEST_CASE_METHOD(Fixture, "SIP008 rejects missing secrets before matching or wri
         REQUIRE(result.status == Status::Failed);
         REQUIRE(result.failed == 1);
         REQUIRE(result.issues.size() == 1);
+        REQUIRE(result.summary().contains("Failed entries: 1."));
         REQUIRE_FALSE(result.summary().contains("local-test"));
         REQUIRE_FALSE(result.summary().contains("192.0.2.2"));
         REQUIRE(StringFromFile(path(id)) == before);
@@ -772,6 +811,30 @@ TEST_CASE_METHOD(Fixture, "Bad user and transport parameters cannot authorize re
     REQUIRE(GetConnectionInfo(id).address == "192.0.2.3");
     REQUIRE(StringFromFile(path(id)) != saved);
     REQUIRE(app.removalsAsked == 0);
+}
+
+TEST_CASE_METHOD(Fixture, "HTTP and SOCKS authentication must be complete and retain encoded credentials")
+{
+    for (const auto &protocol : { QByteArray("http"), QByteArray("socks") })
+    {
+        body = protocol + "://alice:p%40ss%3Aword@127.0.0.1:1081#test";
+        REQUIRE(update().status == Status::Updated);
+        const auto id = nodes().first();
+        const auto first = ConnectionManager->GetConnectionRoot(id);
+        REQUIRE(QJsonIO::GetValue(first, "outbounds", 0, "settings", "servers", 0, "users", 0, "pass").toString() == "p@ss:word");
+        for (const auto &auth : { "@", ":@", "alice@", "alice:@", ":secret@" })
+        {
+            body = protocol + "://" + auth + "127.0.0.1:1081#test";
+            const auto rejected = update();
+            REQUIRE(rejected.status == Status::Failed);
+            REQUIRE_FALSE(rejected.summary().contains("secret"));
+            REQUIRE(nodes().first() == id);
+            REQUIRE(ConnectionManager->GetConnectionRoot(id) == first);
+        }
+        body = protocol + "://127.0.0.1:1081#test";
+        REQUIRE(update().added == 1);
+        REQUIRE(nodes().first() != id);
+    }
 }
 
 TEST_CASE_METHOD(Fixture, "Actual core validation isolates a rejected entry in a batch")

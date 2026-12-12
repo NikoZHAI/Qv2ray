@@ -612,6 +612,10 @@ It cannot be a private address.</source>
       <source>Import as Complex Config</source>
       <translation>作为复杂配置导入</translation>
     </message>
+    <message>
+      <source>Some nodes were skipped</source>
+      <translation>已跳过部分节点</translation>
+    </message>
   </context>
   <context>
     <name>InboundEditor</name>
@@ -2573,6 +2577,106 @@ This option may be useful for some desktop environments without tray support.</s
       <source>Conflicting WebSocket Host values. Keep only one Host in the node settings.</source>
       <translation>WebSocket Host 存在冲突，请在节点设置中只保留一个 Host 值。</translation>
     </message>
+    <message>
+      <source>%1 rejected the outbound configuration.</source>
+      <translation>%1 未通过出站配置检查。</translation>
+    </message>
+    <message>
+      <source>Core validation failed or timed out.</source>
+      <translation>代理核心校验失败或超时。</translation>
+    </message>
+    <message>
+      <source>Could not identify the configured proxy core.</source>
+      <translation>无法识别当前配置的代理核心。</translation>
+    </message>
+    <message>
+      <source>Expected a server object.</source>
+      <translation>服务器条目应为 JSON 对象。</translation>
+    </message>
+    <message>
+      <source>HTTP or SOCKS authentication requires both a username and a password.</source>
+      <translation>启用 HTTP 或 SOCKS 认证时，用户名和密码都不能为空。</translation>
+    </message>
+    <message>
+      <source>Invalid Shadowsocks 2022 key encoding or length.</source>
+      <translation>Shadowsocks 2022 密钥的编码或长度有误。</translation>
+    </message>
+    <message>
+      <source>Invalid VLESS encryption or flow.</source>
+      <translation>VLESS 加密方式或流控设置无效。</translation>
+    </message>
+    <message>
+      <source>Invalid VMess cipher or alterId.</source>
+      <translation>VMess 加密方式或额外 ID 无效。</translation>
+    </message>
+    <message>
+      <source>Invalid VMess or VLESS user ID.</source>
+      <translation>VMess 或 VLESS 用户 ID 无效。</translation>
+    </message>
+    <message>
+      <source>Invalid VMess port or alterId.</source>
+      <translation>VMess 端口或额外 ID 无效。</translation>
+    </message>
+    <message>
+      <source>Invalid VMess user ID or cipher.</source>
+      <translation>VMess 用户 ID 或加密方式无效。</translation>
+    </message>
+    <message>
+      <source>Invalid VMess user, address or port.</source>
+      <translation>VMess 用户、地址或端口无效。</translation>
+    </message>
+    <message>
+      <source>Invalid or empty SSD subscription.</source>
+      <translation>SSD 订阅为空或格式无效。</translation>
+    </message>
+    <message>
+      <source>Invalid outbound protocol or settings.</source>
+      <translation>出站协议或设置无效。</translation>
+    </message>
+    <message>
+      <source>Invalid proxy user list.</source>
+      <translation>代理用户列表无效。</translation>
+    </message>
+    <message>
+      <source>Invalid server address or port.</source>
+      <translation>服务器地址或端口无效。</translation>
+    </message>
+    <message>
+      <source>Missing or invalid Shadowsocks method or password.</source>
+      <translation>Shadowsocks 加密方式或密码缺失或无效。</translation>
+    </message>
+    <message>
+      <source>Missing outbound configuration.</source>
+      <translation>缺少出站配置。</translation>
+    </message>
+    <message>
+      <source>Missing proxy server.</source>
+      <translation>缺少代理服务器。</translation>
+    </message>
+    <message>
+      <source>No enabled plugin can validate this outbound.</source>
+      <translation>没有已启用的插件能校验此出站配置。</translation>
+    </message>
+    <message>
+      <source>SSD server %1: %2</source>
+      <translation>SSD 第 %1 个服务器条目有误。%2</translation>
+    </message>
+    <message>
+      <source>This Shadowsocks 2022 method requires a single key.</source>
+      <translation>此 Shadowsocks 2022 加密方式只支持一个密钥。</translation>
+    </message>
+    <message>
+      <source>Unsupported Shadowsocks 2022 method.</source>
+      <translation>不支持此 Shadowsocks 2022 加密方式。</translation>
+    </message>
+    <message>
+      <source>Unsupported transport security type.</source>
+      <translation>不支持此传输安全类型。</translation>
+    </message>
+    <message>
+      <source>VLESS Vision requires TLS or REALITY.</source>
+      <translation>VLESS Vision 需要 TLS 或 REALITY。</translation>
+    </message>
   </context>
   <context>
     <name>Qv2ray::Qv2rayWidgetApplication</name>
@@ -2810,6 +2914,78 @@ This option may be useful for some desktop environments without tray support.</s
       <source>Some entries were invalid or unsupported. No old nodes were removed.</source>
       <translation>部分条目无效或不受支持，本次未移除任何旧节点。</translation>
     </message>
+    <message>
+      <source>A connection change or network recovery is in progress. Wait for it to finish.</source>
+      <translation>正在切换连接或恢复网络，请稍后再试。</translation>
+    </message>
+    <message>
+      <source>Ambiguous subscription identities. Your nodes were kept.</source>
+      <translation>订阅中的节点身份有冲突，原有节点已保留。</translation>
+    </message>
+    <message>
+      <source>Cannot reconnect</source>
+      <translation>无法重新连接</translation>
+    </message>
+    <message>
+      <source>Cannot save settings</source>
+      <translation>无法保存设置</translation>
+    </message>
+    <message>
+      <source>Cannot uniquely identify this account.</source>
+      <translation>无法唯一确定此账号对应的节点。</translation>
+    </message>
+    <message>
+      <source>Could not clear the last connection.</source>
+      <translation>无法清除上次连接记录。</translation>
+    </message>
+    <message>
+      <source>Could not save the last connection and its mode.</source>
+      <translation>无法保存上次连接的节点和模式。</translation>
+    </message>
+    <message>
+      <source>Entry %1: %2</source>
+      <translation>第 %1 项有误。%2</translation>
+    </message>
+    <message>
+      <source>Failed entries: %1.</source>
+      <translation>%1 项失败。</translation>
+    </message>
+    <message>
+      <source>Invalid or duplicate provider ID.</source>
+      <translation>订阅源提供的节点 ID 无效或重复。</translation>
+    </message>
+    <message>
+      <source>Invalid or unsupported share link.</source>
+      <translation>分享链接无效或格式不受支持。</translation>
+    </message>
+    <message>
+      <source>Resolve the protected TUN session before reconnecting.</source>
+      <translation>请先恢复 TUN 或断开并解除网络保护，再重新连接。</translation>
+    </message>
+    <message>
+      <source>Saved changes to %1 active nodes. They take effect on reconnect.</source>
+      <translation>已保存 %1 个在用节点的修改，将在下次连接时生效。</translation>
+    </message>
+    <message>
+      <source>Skipped %1 entries with ambiguous identities.</source>
+      <translation>已跳过 %1 个身份有冲突的条目。</translation>
+    </message>
+    <message>
+      <source>The TUN service did not report its status in time. Reconnect was cancelled.</source>
+      <translation>等待 TUN 服务返回状态超时，已取消重新连接。</translation>
+    </message>
+    <message>
+      <source>The TUN service is not ready. Check its status before reconnecting.</source>
+      <translation>TUN 服务尚未就绪。请检查服务状态后再重新连接。</translation>
+    </message>
+    <message>
+      <source>The last connection mode is unknown. Connect manually once before using --reconnect.</source>
+      <translation>上次连接未记录模式。请先手动连接一次，再使用 --reconnect。</translation>
+    </message>
+    <message>
+      <source>The last node is unavailable in its original group. Select a node and connect manually.</source>
+      <translation>原分组中的上次连接节点已不可用。请选择节点并手动连接。</translation>
+    </message>
   </context>
   <context>
     <name>Qv2ray::core::kernel::APIWorker</name>
@@ -2919,6 +3095,10 @@ Maybe you have downloaded the wrong core?</source>
     <message>
       <source>Could not read the core configuration.</source>
       <translation>无法读取代理核心配置。</translation>
+    </message>
+    <message>
+      <source>The proxy core changed during validation. Please retry.</source>
+      <translation>校验期间代理核心已更改，请重试。</translation>
     </message>
   </context>
   <context>

@@ -68,7 +68,9 @@ QList<SubscriptionRecord> SIP008Decoder::Records(const QByteArray &data)
         const auto server_port = serverObj["server_port"].toInt();
         if (server.trimmed().isEmpty() || server_port < 1 || server_port > 65535)
             entry.problem = SubscriptionRecord::Problem::Server;
-        else if (method.trimmed().isEmpty() || password.isEmpty())
+        // The link format separates method and password at the first colon.
+        // Reject a malformed method before it can change the supplied password.
+        else if (method.trimmed().isEmpty() || method.contains(':') || password.isEmpty())
             entry.problem = SubscriptionRecord::Problem::Credentials;
         if (entry.problem != SubscriptionRecord::Problem::None)
         {

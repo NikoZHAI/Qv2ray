@@ -26,7 +26,7 @@ namespace Qv2ray::core::connection
             const auto method = server.value("method").toString().toLower();
             const auto password = server.value("password").toString();
             if (method.isEmpty() || password.isEmpty())
-                return QObject::tr("Missing Shadowsocks method or password.");
+                return QObject::tr("Missing or invalid Shadowsocks method or password.");
             if (!method.startsWith("2022-"))
                 return {}; // the core checks the list of supported legacy methods
             const bool aes128 = method == "2022-blake3-aes-128-gcm";
@@ -80,7 +80,8 @@ namespace Qv2ray::core::connection
         {
             const auto out = entry.toObject();
             const auto protocol = out.value("protocol").toString();
-            if (protocol.isEmpty() || !out.value("settings").isObject())
+            if (protocol.isEmpty() || !out.value("settings").isObject() ||
+                (out.contains("streamSettings") && !out.value("streamSettings").isObject()))
                 return QObject::tr("Invalid outbound protocol or settings.");
             const auto stream = out.value("streamSettings").toObject();
             const bool vnext = protocol == "vmess" || protocol == "vless";
@@ -95,9 +96,11 @@ namespace Qv2ray::core::connection
                 // A third-party outbound needs a usable handler. Never guess
                 // its schema or feed its credentials to another executable.
                 bool supported = false;
-                GetConnectionInfo(CONFIGROOT(QJsonObject{ { "outbounds", QJsonArray{ out } } }), &supported);
+                const auto endpoint = GetConnectionInfo(CONFIGROOT(QJsonObject{ { "outbounds", QJsonArray{ out } } }), &supported);
                 if (!supported)
                     return QObject::tr("No enabled plugin can validate this outbound.");
+                if (endpoint.port < 1 || endpoint.port > 65535 || !validAddress(endpoint.address))
+                    return QObject::tr("Invalid server address or port.");
                 continue;
             }
             const auto servers = out.value("settings").toObject().value(vnext ? "vnext" : "servers").toArray();
