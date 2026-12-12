@@ -35,6 +35,14 @@ type Node struct {
 func (n Node) Host() string { return n.host }
 func (n Node) Port() uint16 { return n.port }
 
+type tcpSettings struct {
+	Header struct {
+		Type     string
+		Request  json.RawMessage
+		Response json.RawMessage
+	}
+}
+
 type vmessProfile struct {
 	Outbounds []struct {
 		Protocol     string
@@ -66,15 +74,11 @@ type vmessProfile struct {
 				TProxy               string
 				TCPKeepAliveInterval int
 			}
-			TCPSettings struct {
-				Header struct {
-					Type     string
-					Request  json.RawMessage
-					Response json.RawMessage
-				}
-			}
-			WSSettings struct {
+			TCPSettings tcpSettings
+			RawSettings tcpSettings
+			WSSettings  struct {
 				Path                 string
+				Host                 string
 				Headers              map[string]string
 				MaxEarlyData         uint32
 				EarlyDataHeaderName  string
@@ -86,6 +90,7 @@ type vmessProfile struct {
 			}
 			TLSSettings struct {
 				ServerName                       string
+				Fingerprint                      string
 				ALPN                             []string
 				AllowInsecure                    bool
 				DisableSystemRoot                bool
@@ -95,11 +100,15 @@ type vmessProfile struct {
 			}
 			// The Qt serializer can include settings for inactive transports.
 			// These fields never pass through to the generated configuration.
-			HTTPSettings json.RawMessage
-			KCPSettings  json.RawMessage
-			QUICSettings json.RawMessage
-			DSSettings   json.RawMessage
-			XTLSSettings json.RawMessage
+			HTTPSettings        json.RawMessage
+			KCPSettings         json.RawMessage
+			QUICSettings        json.RawMessage
+			DSSettings          json.RawMessage
+			XTLSSettings        json.RawMessage
+			RealitySettings     json.RawMessage
+			XHTTPSettings       json.RawMessage
+			SplitHTTPSettings   json.RawMessage
+			HTTPUpgradeSettings json.RawMessage
 		}
 	}
 }
@@ -192,11 +201,13 @@ func ParseProfile(data []byte) (Node, error) {
 	}
 	switch input.Network {
 	case "", "tcp", "raw":
-		if header := input.TCPSettings.Header.Type; header != "" && header != "none" {
-			return Node{}, errors.New("TCP header obfuscation is unsupported for TUN")
+		for _, header := range []string{input.TCPSettings.Header.Type, input.RawSettings.Header.Type} {
+			if header != "" && header != "none" {
+				return Node{}, errors.New("TCP header obfuscation is unsupported for TUN")
+			}
 		}
 		stream["network"] = "raw"
-	case "ws":
+	case "ws", "websocket":
 		ws := input.WSSettings
 		if ws.UseBrowserForwarding || ws.MaxEarlyData != 0 || ws.EarlyDataHeaderName != "" {
 			return Node{}, errors.New("WebSocket browser forwarding and legacy early data settings are unsupported for TUN")
@@ -213,7 +224,13 @@ func ParseProfile(data []byte) (Node, error) {
 			return Node{}, errors.New("WebSocket path is invalid")
 		}
 		host := transportHost
-		foundHost := false
+		foundHost := ws.Host != ""
+		if foundHost {
+			if strings.ContainsAny(ws.Host, "\r\n") {
+				return Node{}, errors.New("WebSocket headers are invalid")
+			}
+			host = ws.Host
+		}
 		for name, value := range ws.Headers {
 			if strings.EqualFold(name, "Host") {
 				if foundHost {
@@ -257,6 +274,15 @@ func ParseProfile(data []byte) (Node, error) {
 		}
 		stream["security"] = "tls"
 		settings := object{"alpn": tls.ALPN, "enableSessionResumption": tls.EnableSessionResumption}
+		// Only pass the named TLS presets accepted by our bundled core. No
+		// imported certificates, custom trust policies or arbitrary options.
+		switch tls.Fingerprint {
+		case "":
+		case "chrome", "firefox", "safari", "ios", "edge", "android", "qq", "360", "random", "randomized":
+			settings["fingerprint"] = tls.Fingerprint
+		default:
+			return Node{}, errors.New("Unsupported TLS fingerprint for TUN")
+		}
 		if name != "" {
 			settings["serverName"] = name
 		}

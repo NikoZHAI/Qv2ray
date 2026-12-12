@@ -226,3 +226,48 @@ func TestVMessOutboundDefaults(t *testing.T) {
 		})
 	}
 }
+
+func TestXrayEditorStreamsStayWithinTUNPolicy(t *testing.T) {
+	patch := func(fragment string) []byte {
+		return []byte(strings.Replace(testProfile, `"security": "tls",`, fragment+",", 1))
+	}
+	node, err := ParseProfile(patch(`"security":"tls","tlsSettings":{"fingerprint":"chrome","serverName":"origin.example"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tls := node.stream["tlsSettings"].(object)
+	if tls["fingerprint"] != "chrome" || tls["serverName"] != "origin.example" {
+		t.Fatal("TLS fingerprint or SNI changed")
+	}
+	for _, extra := range []string{
+		`"security":"tls","tlsSettings":{"fingerprint":"unknown"}`,
+		`"security":"tls","tlsSettings":{"fingerprint":"chrome","allowInsecure":true}`,
+		`"security":"tls","tlsSettings":{"fingerprint":"chrome","certificates":[{}]}`,
+		`"security":"reality","realitySettings":{"serverName":"example.test"}`,
+		`"security":"tls","unknownSettings":{}`,
+	} {
+		if _, err := ParseProfile(patch(extra)); err == nil {
+			t.Fatalf("accepted unsupported settings: %s", extra)
+		}
+	}
+	for _, fragment := range []string{
+		`"network":"xhttp","xhttpSettings":{"path":"/qv"}`,
+		`"network":"raw","rawSettings":{"header":{"type":"http"}}`,
+		`"network":"raw","rawSettings":{"sockopt":{}}`,
+	} {
+		if _, err := ParseProfile([]byte(strings.Replace(testProfile, `"network": "ws"`, fragment, 1))); err == nil {
+			t.Fatalf("accepted unsupported transport: %s", fragment)
+		}
+	}
+	for _, host := range []string{"edge.example", "bad\\r\\nHost: another"} {
+		profile := strings.Replace(testProfile, `"headers": {"Host": "ws.example"}`, `"host":"`+host+`"`, 1)
+		got, err := ParseProfile([]byte(profile))
+		if host == "edge.example" {
+			if err != nil || got.stream["wsSettings"].(object)["host"] != host {
+				t.Fatalf("WebSocket host not retained: %v", err)
+			}
+		} else if err == nil {
+			t.Fatal("accepted a malformed WebSocket host")
+		}
+	}
+}

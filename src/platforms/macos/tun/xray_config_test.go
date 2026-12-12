@@ -34,9 +34,12 @@ func TestXrayAcceptsGeneratedTUNConfig(t *testing.T) {
 	if err != nil || !strings.HasPrefix(string(version), "Xray "+XrayVersion+" ") {
 		t.Fatalf("expected Xray %s: %s (%v)", XrayVersion, version, err)
 	}
-	for _, transport := range []string{"tcp", "ws", "grpc"} {
+	for _, transport := range []string{"tcp", "raw", "ws", "grpc"} {
 		t.Run(transport, func(t *testing.T) {
 			profile := strings.Replace(testProfile, `"network": "ws"`, `"network": "`+transport+`"`, 1)
+			if transport == "raw" {
+				profile = strings.Replace(profile, `"security": "tls",`, `"security":"tls", "tlsSettings":{"fingerprint":"chrome"}, "rawSettings":{"header":{"type":"none"}},`, 1)
+			}
 			node, err := ParseProfile([]byte(profile))
 			if err != nil {
 				t.Fatal(err)

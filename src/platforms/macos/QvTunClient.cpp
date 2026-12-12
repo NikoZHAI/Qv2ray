@@ -44,6 +44,7 @@ namespace Qv2ray::platforms::macos
                 QT_TRANSLATE_NOOP("TunProfile", "TUN supports VMess over TCP, WebSocket or gRPC"),
                 QT_TRANSLATE_NOOP("TunProfile", "TUN supports VMess with standard TLS or without transport encryption"),
                 QT_TRANSLATE_NOOP("TunProfile", "Custom TLS trust settings are unsupported for TUN"),
+                QT_TRANSLATE_NOOP("TunProfile", "Unsupported TLS fingerprint for TUN"),
             };
             for (const auto *text : known)
                 if (message == QLatin1String(text))
