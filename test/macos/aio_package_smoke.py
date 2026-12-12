@@ -125,10 +125,17 @@ def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False):
                             raise RuntimeError((work / "app.log").read_text()[-2000:])
                     finally:
                         try:
-                            os.killpg(app_process.pid, signal.SIGKILL)
-                        except ProcessLookupError:
-                            pass
-                        app_process.wait()
+                            # Let Qt release the single-instance IPC objects
+                            # before the temporary IPC directory disappears.
+                            app_process.terminate()
+                            app_process.wait(timeout=6)
+                        except subprocess.TimeoutExpired:
+                            try:
+                                os.killpg(app_process.pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                            app_process.wait()
+                            raise
             finally:
                 node.terminate()
                 node.wait(timeout=5)

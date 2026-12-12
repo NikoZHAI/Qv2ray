@@ -104,6 +104,10 @@ def build(args, work):
     version = re.search(r'const XrayVersion = "([^"]+)"', (MODULE / "config.go").read_text())[1]
     if output(args.xray_dir / "xray", "version").split()[:2] != ["Xray", version]:
         raise ValueError(f"Expected Xray {version}.")
+    # With Ninja and Qt 5, a .ui-only edit can generate a new header after
+    # Ninja has already decided the corresponding object is up to date.
+    run("cmake", "--build", args.qt_build, "--parallel", "5",
+        "--target", "qv2ray_autogen", "QvPlugin-BuiltinProtocolSupport_autogen")
     run("cmake", "--build", args.qt_build, "--parallel", "5")
     payload = work / "release"
     payload.mkdir()
