@@ -23,6 +23,12 @@ ADD_QV2RAY_TEST(qjsonio libs/QJsonStruct/QJsonIO.cpp)
 ADD_QV2RAY_TEST(realping src/components/latency/TestRealPing.cpp)
 
 if(APPLE AND NOT IOS)
+    if(TARGET QvPlugin-BuiltinSubscriptionSupport AND TARGET QvPlugin-BuiltinProtocolSupport)
+        ADD_QV2RAY_TEST(subscriptions src/TestSubscriptions.cpp)
+        add_dependencies(subscriptions QvPlugin-BuiltinSubscriptionSupport QvPlugin-BuiltinProtocolSupport)
+        target_compile_definitions(subscriptions PRIVATE
+            QV_TEST_PLUGIN_DIR="$<TARGET_FILE_DIR:QvPlugin-BuiltinSubscriptionSupport>")
+    endif()
     ADD_QV2RAY_TEST(aio_profile src/TestAioProfile.cpp)
     ADD_QV2RAY_TEST(aio_kernel src/TestAioKernel.cpp)
     ADD_QV2RAY_TEST(aio_connection src/TestAioConnection.cpp)

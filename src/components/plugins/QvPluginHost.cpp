@@ -10,7 +10,8 @@
 #define QV_MODULE_NAME "PluginHost"
 namespace Qv2ray::components::plugins
 {
-    QvPluginHost::QvPluginHost(QObject *parent) : QObject(parent)
+    QvPluginHost::QvPluginHost(QObject *parent, const QStringList &paths)
+        : QObject(parent), searchPaths(paths.isEmpty() ? QvCoreApplication->GetAssetsPaths("plugins") : paths)
     {
         if (!QvCoreApplication->StartupArguments.noPlugins)
         {
@@ -30,7 +31,7 @@ namespace Qv2ray::components::plugins
     {
         clearPlugins();
         LOG("Reloading plugin list");
-        for (const auto &pluginDirPath : QvCoreApplication->GetAssetsPaths("plugins"))
+        for (const auto &pluginDirPath : searchPaths)
         {
             const QStringList entries = QDir(pluginDirPath).entryList(QDir::Files);
             for (const auto &fileName : entries)

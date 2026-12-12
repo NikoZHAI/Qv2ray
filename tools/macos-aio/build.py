@@ -18,6 +18,7 @@ MODULE = REPO / "src/platforms/macos/tun"
 IMPORT = "github.com/Qv2ray/Qv2ray/src/platforms/macos/tun"
 BASE = "/Library/PrivilegedHelperTools/org.qv2ray.aio"
 APP = "Qv2ray AIO.app"
+BUILTIN_PLUGINS = ("QvPlugin-BuiltinProtocolSupport", "QvPlugin-BuiltinSubscriptionSupport")
 
 
 def run(*args, **kwargs):
@@ -107,7 +108,7 @@ def build(args, work):
     # With Ninja and Qt 5, a .ui-only edit can generate a new header after
     # Ninja has already decided the corresponding object is up to date.
     run("cmake", "--build", args.qt_build, "--parallel", "5",
-        "--target", "qv2ray_autogen", "QvPlugin-BuiltinProtocolSupport_autogen")
+        "--target", "qv2ray_autogen", *(name + "_autogen" for name in BUILTIN_PLUGINS))
     run("cmake", "--build", args.qt_build, "--parallel", "5")
     payload = work / "release"
     payload.mkdir()
@@ -115,17 +116,23 @@ def build(args, work):
     run("ditto", args.qt_build / original.name, original)
     brew = Path(output("brew", "--prefix"))
     qt = Path(output("brew", "--prefix", "qt@5"))
-    # Qv2ray reads VMess address/port metadata through its bundled protocol
-    # handler. A manual app copy skips CMake's plugin install step.
+    # Copying the app bypasses CMake's plugin install step. Both the protocol
+    # editors and subscription decoders must be present in a clean install.
     plugins = original / "Contents/Resources/plugins"
     plugins.mkdir(parents=True, exist_ok=True)
-    protocol = plugins / "libQvPlugin-BuiltinProtocolSupport.so"
-    shutil.copy2(args.qt_build / protocol.name, protocol)
-    run(qt / "bin/macdeployqt", original, "-no-strip", f"-executable={protocol}")
+    plugin_paths = [plugins / f"lib{name}.so" for name in BUILTIN_PLUGINS]
+    for path in plugin_paths:
+        source = args.qt_build / path.name
+        if not source.is_file():
+            raise FileNotFoundError(f"Required AIO plugin is missing: {source}")
+        shutil.copy2(source, path)
+    run(qt / "bin/macdeployqt", original, "-no-strip", *(f"-executable={path}" for path in plugin_paths))
     app = original.rename(payload / APP)
     (app / "Contents/MacOS/qv2ray").rename(app / "Contents/MacOS/qv2ray-aio")
     edit_plist(app, "org.qv2ray.aio", "Qv2ray AIO", "qv2ray-aio")
     relocate(app, brew)
+    for path in plugin_paths:
+        run("codesign", "--verify", "--strict", app / path.relative_to(original))
     core = app / "Contents/Resources/vcore"
     core.mkdir()
     for name in ("xray", "geoip.dat", "geosite.dat", "LICENSE"):

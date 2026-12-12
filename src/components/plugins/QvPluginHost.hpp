@@ -29,7 +29,7 @@ namespace Qv2ray::components::plugins
     {
         Q_OBJECT
       public:
-        explicit QvPluginHost(QObject *parent = nullptr);
+        explicit QvPluginHost(QObject *parent = nullptr, const QStringList &searchPaths = {});
         ~QvPluginHost();
         bool GetPluginEnabled(const QString &internalName) const;
         void SetPluginEnabled(const QString &internalName, bool isEnabled);
@@ -86,6 +86,7 @@ namespace Qv2ray::components::plugins
         bool initializePlugin(const QString &internalName);
         void clearPlugins();
 
+        const QStringList searchPaths;
         // Internal name, plugin info
         QHash<QString, QvPluginInfo> plugins;
     };

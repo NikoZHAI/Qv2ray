@@ -4,6 +4,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import socket
 import subprocess
@@ -33,7 +34,30 @@ class Echo(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False, stats_api=False):
+def subscription_runner(binary, work, app):
+    # The CTest executable normally uses Homebrew Qt. Loading a second copy
+    # through the packaged plugins makes QObject and plugin checks unreliable.
+    runner = work / "subscriptions"
+    shutil.copyfile(binary, runner)
+    runner.chmod(0o700)
+    changes = []
+    for line in subprocess.check_output(["otool", "-L", runner], text=True).splitlines()[1:]:
+        original = line.strip().split(" (compatibility version", 1)[0]
+        if "/Qt" not in original or ".framework/" not in original:
+            continue
+        relative = Path(original).parts
+        index = next(i for i, part in enumerate(relative) if part.startswith("Qt") and part.endswith(".framework"))
+        packaged = app / "Contents/Frameworks" / Path(*relative[index:])
+        if not packaged.is_file():
+            raise RuntimeError(f"Missing Qt framework for subscription tests: {packaged.name}")
+        changes.extend(["-change", original, "@loader_path/" + str(packaged.relative_to(work))])
+    if changes:
+        subprocess.run(["install_name_tool", *changes, runner], check=True)
+        subprocess.run(["codesign", "--force", "--timestamp=none", "--sign", "-", runner], check=True)
+    return runner
+
+
+def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False, stats_api=False, subscription_test=None):
     subprocess.run(["/usr/sbin/pkgutil", "--expand-full", pkg, work / "expanded"], check=True)
     archive, = (work / "expanded").rglob("release.tar.gz")
     payload = work / "release"
@@ -43,13 +67,26 @@ def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False, st
     for artifact in (app, payload / "Qv2ray AIO Maintenance.app", payload / "qv2ray-tund", payload / "qv2ray-aio-maintain"):
         subprocess.run(["codesign", "--verify", "--strict", "--deep", artifact], check=True)
     executable = app / "Contents/MacOS/qv2ray-aio"
+    plugins = app / "Contents/Resources/plugins"
+    for name in ("BuiltinProtocolSupport", "BuiltinSubscriptionSupport"):
+        plugin = plugins / f"libQvPlugin-{name}.so"
+        if not plugin.is_file() or plugin.is_symlink():
+            raise RuntimeError(f"The package lacks a self-contained {name} plugin.")
+        subprocess.run(["codesign", "--verify", "--strict", plugin], check=True)
     # Qt 5 derives its single-instance shared-memory and socket names from TMPDIR.
     ipc = work / "ipc"
     ipc.mkdir(mode=0o700)
     app_env = dict(os.environ, TMPDIR=str(ipc), QV2RAY_AIO_CONFIG_PATH=str(work / "user"))
+    app_env.pop("QV2RAY_RESOURCES_PATH", None)
     # A smoke profile must never contact the installed privileged TUN service.
-    run_app = ["/usr/bin/sandbox-exec", "-p",
-               '(version 1)(allow default)(deny file-read* (subpath "/private/var/run/qv2ray-aio-tun"))', executable]
+    isolated = ["/usr/bin/sandbox-exec", "-p",
+                '(version 1)(allow default)(deny file-read* (subpath "/private/var/run/qv2ray-aio-tun")'
+                ' (subpath "/private/var/run/qv2ray-tun"))']
+    if subscription_test:
+        runner = subscription_runner(subscription_test.resolve(strict=True), work, app)
+        subprocess.run([*isolated, runner], check=True, timeout=60,
+                       env=dict(app_env, QV2RAY_TEST_PLUGIN_DIR=str(plugins)))
+    run_app = [*isolated, executable]
     subprocess.run([*run_app, "--version"], env=app_env, check=True)
     core = app / "Contents/Resources/vcore/xray"
     user = work / "user"
@@ -123,8 +160,11 @@ def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False, st
                                 expected_core = "V2Ray" if external_v2ray else "Xray"
                                 if logs.count("Starting " + expected_core + " ") < attempt + 1:
                                     raise RuntimeError(f"The expected {expected_core} core did not start.")
-                                if "Unknown outbound type: vmess" in logs or "Loaded plugin:" not in logs:
-                                    raise RuntimeError("The packaged VMess metadata plugin did not load.")
+                                if "Unknown outbound type: vmess" in logs:
+                                    raise RuntimeError("The packaged VMess handler did not register.")
+                                for name in ("Builtin Protocol Support", "Builtin Subscription Support"):
+                                    if logs.count(f'Loaded plugin: "{name}"') < attempt + 1:
+                                        raise RuntimeError(f"The packaged {name} plugin did not load.")
                                 break
                             time.sleep(0.25)
                         else:
@@ -165,9 +205,11 @@ if __name__ == "__main__":
     args.add_argument("--external-v2ray", type=Path, help="exercise an external V2Ray 4 or 5 client against the bundled Xray server")
     args.add_argument("--legacy-server", action="store_true", help="use the specified V2Ray 4 for the local VMess server as well")
     args.add_argument("--stats-api", action="store_true", help="check the statistics API and persisted traffic counters on exit")
+    args.add_argument("--subscription-test", type=Path, help="run the subscriptions test binary against the extracted plugins")
     options = args.parse_args()
     if options.legacy_server and not options.external_v2ray:
         args.error("--legacy-server requires --external-v2ray pointing to V2Ray 4")
     package = options.pkg.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="qv-aio-smoke-", dir="/private/tmp") as scratch:
-        smoke(package, Path(scratch), options.recover_index, options.external_v2ray, options.legacy_server, options.stats_api)
+        smoke(package, Path(scratch), options.recover_index, options.external_v2ray, options.legacy_server, options.stats_api,
+              options.subscription_test)
