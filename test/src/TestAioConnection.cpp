@@ -7,6 +7,28 @@ using namespace Qv2ray::base;
 using Action = ConnectionAction;
 using State = QvTunClient::State;
 
+TEST_CASE("Saving connection counters preserves missing values and nonzero totals across restarts")
+{
+    auto node = ConnectionObject::fromJson(QJsonObject{ { "displayName", "local" } });
+    REQUIRE(node.lastConnected == 0);
+    REQUIRE_FALSE(node.toJson().contains("stats"));
+    node.lastConnected = 1700000000;
+    node.stats[API_INBOUND].upLinkData += 42;
+    node.stats[API_OUTBOUND_PROXY].downLinkData += 5000000000ULL;
+    const auto saved = node.toJson();
+    REQUIRE(saved.value("stats").toArray().size() == 2);
+    const auto bytes = QJsonDocument(saved).toJson(QJsonDocument::Compact);
+    auto restored = ConnectionObject::fromJson(QJsonDocument::fromJson(bytes).object());
+    REQUIRE(restored.lastConnected == node.lastConnected);
+    REQUIRE(restored.stats == node.stats);
+    REQUIRE(restored.stats[API_INBOUND].upLinkData == 42);
+    REQUIRE(restored.stats[API_INBOUND].downLinkData == 0);
+    REQUIRE(restored.stats[API_OUTBOUND_PROXY].upLinkData == 0);
+    REQUIRE(restored.stats[API_OUTBOUND_PROXY].downLinkData == 5000000000ULL);
+    restored.stats.Clear();
+    REQUIRE_FALSE(restored.toJson().contains("stats"));
+}
+
 TEST_CASE("Current mode and selected node are independent of the active session")
 {
     ConnectionGroupPair a{ ConnectionId("a"), GroupId("one") };

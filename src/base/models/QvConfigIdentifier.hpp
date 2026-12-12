@@ -174,8 +174,8 @@ namespace Qv2ray::base
 
     struct ConnectionStatsEntryObject
     {
-        qvdata upLinkData;
-        qvdata downLinkData;
+        qvdata upLinkData = 0;
+        qvdata downLinkData = 0;
         QvStatsData toData()
         {
             return { upLinkData, downLinkData };
@@ -185,6 +185,7 @@ namespace Qv2ray::base
             upLinkData = d.first;
             downLinkData = d.second;
         }
+        JSONSTRUCT_COMPARE(ConnectionStatsEntryObject, upLinkData, downLinkData)
         JSONSTRUCT_REGISTER(ConnectionStatsEntryObject, F(upLinkData, downLinkData))
     };
 
@@ -208,7 +209,7 @@ namespace Qv2ray::base
         }
         friend bool operator==(const ConnectionStatsObject &left, const ConnectionStatsObject &right)
         {
-            return left.toJson() == right.toJson();
+            return left.entries == right.entries;
         }
         void loadJson(const QJsonValue &d)
         {
@@ -225,7 +226,7 @@ namespace Qv2ray::base
 
     struct ConnectionObject : __Qv2rayConfigObjectBase
     {
-        qint64 lastConnected;
+        qint64 lastConnected = 0;
         qint64 latency = LATENCY_TEST_VALUE_NODATA;
         ConnectionImportSource importSource = IMPORT_SOURCE_MANUAL;
         ConnectionStatsObject stats;
@@ -239,7 +240,7 @@ namespace Qv2ray::base
     {
         QString protocol;
         QString address;
-        int port;
+        int port = 0;
         ProtocolSettingsInfoObject(){};
         ProtocolSettingsInfoObject(const QString &_protocol, const QString _address, int _port)
             : protocol(_protocol), //

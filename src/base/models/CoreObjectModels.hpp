@@ -426,7 +426,7 @@ namespace Qv2ray::base::objects
             };
 
             QString address;
-            int port;
+            int port = 0;
             QList<UserObject> users;
             JSONSTRUCT_COMPARE(VMessServerObject, address, port, users)
             JSONSTRUCT_REGISTER(VMessServerObject, F(address, port, users))
@@ -438,8 +438,8 @@ namespace Qv2ray::base::objects
             QString address;
             QString method;
             QString password;
-            int port;
-            JSONSTRUCT_COMPARE(ShadowSocksServerObject, address, method, password)
+            int port = 0;
+            JSONSTRUCT_COMPARE(ShadowSocksServerObject, address, port, method, password)
             JSONSTRUCT_REGISTER(ShadowSocksServerObject, F(address, port, method, password))
         };
     } // namespace protocol

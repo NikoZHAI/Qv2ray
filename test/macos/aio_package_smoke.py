@@ -33,7 +33,7 @@ class Echo(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False):
+def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False, stats_api=False):
     subprocess.run(["/usr/sbin/pkgutil", "--expand-full", pkg, work / "expanded"], check=True)
     archive, = (work / "expanded").rglob("release.tar.gz")
     payload = work / "release"
@@ -57,13 +57,16 @@ def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False):
     (profile / "connections").mkdir(parents=True)
     node_id = str(uuid.uuid4())
     vmess_port, socks_port = free_port(), free_port()
-    kernel = {"enableAPI": False}
+    kernel = {"enableAPI": stats_api}
+    if stats_api:
+        kernel["statsPort"] = free_port()
     if external_v2ray:
         kernel["v2CorePath_macx"] = str(external_v2ray.resolve(strict=True))
     write_json(profile / "Qv2ray.conf", {
         "config_version": 14, "autoStartBehavior": 1,
         "autoStartId": {"connectionId": "test", "groupId": "000000000000" if recover else "local"},
         "kernelConfig": kernel,
+        "uiConfig": {"quietMode": True, "startMinimized": True},
         "inboundConfig": {"useHTTP": False, "socksSettings": {"port": socks_port},
                           "systemProxySettings": {"setSystemProxy": False}},
         "defaultRouteConfig": {"connectionConfig": {"bypassLAN": False, "bypassCN": False, "bypassBT": False}},
@@ -98,6 +101,7 @@ def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False):
         with (work / "node.log").open("w") as node_log, (work / "app.log").open("w") as app_log:
             node = subprocess.Popen(server, stdout=node_log, stderr=subprocess.STDOUT)
             try:
+                previous_total = 0
                 for attempt in range(2 if recover else 1):
                     app_process = subprocess.Popen(run_app, stdout=app_log, stderr=subprocess.STDOUT,
                                                    start_new_session=True, env=app_env)
@@ -112,13 +116,15 @@ def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False):
                                     groups = json.loads((profile / "groups.json").read_text())
                                     nodes = json.loads((profile / "connections.json").read_text())
                                     assert groups["000000000000"]["connections"].count("test") == 1 and "test" in nodes
+                                if stats_api:
+                                    # Let the one-second sampler poll after the request.
+                                    time.sleep(2.5)
                                 logs = (work / "app.log").read_text()
                                 expected_core = "V2Ray" if external_v2ray else "Xray"
                                 if logs.count("Starting " + expected_core + " ") < attempt + 1:
                                     raise RuntimeError(f"The expected {expected_core} core did not start.")
                                 if "Unknown outbound type: vmess" in logs or "Loaded plugin:" not in logs:
                                     raise RuntimeError("The packaged VMess metadata plugin did not load.")
-                                print("Packaged VMess connection passed on launch", attempt + 1)
                                 break
                             time.sleep(0.25)
                         else:
@@ -128,7 +134,7 @@ def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False):
                             # Let Qt release the single-instance IPC objects
                             # before the temporary IPC directory disappears.
                             app_process.terminate()
-                            app_process.wait(timeout=6)
+                            code = app_process.wait(timeout=6)
                         except subprocess.TimeoutExpired:
                             try:
                                 os.killpg(app_process.pid, signal.SIGKILL)
@@ -136,6 +142,16 @@ def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False):
                                 pass
                             app_process.wait()
                             raise
+                    if code != 0:
+                        raise RuntimeError(f"The GUI exited abnormally after the request ({code}).")
+                    if stats_api:
+                        node_info = json.loads((profile / "connections.json").read_text())["test"]
+                        total = sum(item.get("upLinkData", 0) + item.get("downLinkData", 0) for item in node_info.get("stats", []))
+                        if total <= previous_total:
+                            raise RuntimeError("Traffic counters were lost or did not increase across launches.")
+                        previous_total = total
+                        print("Persisted traffic bytes", total)
+                    print("Packaged VMess connection passed on launch", attempt + 1)
             finally:
                 node.terminate()
                 node.wait(timeout=5)
@@ -148,9 +164,10 @@ if __name__ == "__main__":
     args.add_argument("--recover-index", action="store_true", help="recover a node without indexes and reconnect after restart")
     args.add_argument("--external-v2ray", type=Path, help="exercise an external V2Ray 4 or 5 client against the bundled Xray server")
     args.add_argument("--legacy-server", action="store_true", help="use the specified V2Ray 4 for the local VMess server as well")
+    args.add_argument("--stats-api", action="store_true", help="check the statistics API and persisted traffic counters on exit")
     options = args.parse_args()
     if options.legacy_server and not options.external_v2ray:
         args.error("--legacy-server requires --external-v2ray pointing to V2Ray 4")
     package = options.pkg.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="qv-aio-smoke-", dir="/private/tmp") as scratch:
-        smoke(package, Path(scratch), options.recover_index, options.external_v2ray, options.legacy_server)
+        smoke(package, Path(scratch), options.recover_index, options.external_v2ray, options.legacy_server, options.stats_api)
