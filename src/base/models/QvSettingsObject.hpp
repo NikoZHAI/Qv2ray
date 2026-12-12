@@ -230,6 +230,13 @@ namespace Qv2ray::base::config
         AUTO_CONNECTION_LAST_CONNECTED = 2
     };
 
+    enum class LastConnectionMode
+    {
+        Unknown = 0,
+        Ordinary = 1,
+        Tun = 2
+    };
+
     struct Qv2rayConfigObject
     {
         int config_version;
@@ -237,6 +244,7 @@ namespace Qv2ray::base::config
         //
         ConnectionGroupPair autoStartId;
         ConnectionGroupPair lastConnectedId;
+        LastConnectionMode lastConnectedMode = LastConnectionMode::Unknown;
         Qv2rayAutoConnectionBehavior autoStartBehavior = AUTO_CONNECTION_NONE;
         //
         Qv2rayConfig_UI uiConfig;
@@ -258,10 +266,10 @@ namespace Qv2ray::base::config
 #else
         Q_DISABLE_COPY_MOVE(Qv2rayConfigObject);
 #endif
-        JSONSTRUCT_COMPARE(Qv2rayConfigObject, config_version, logLevel, autoStartId, lastConnectedId, autoStartBehavior, uiConfig, pluginConfig,
+        JSONSTRUCT_COMPARE(Qv2rayConfigObject, config_version, logLevel, autoStartId, lastConnectedId, lastConnectedMode, autoStartBehavior, uiConfig, pluginConfig,
                            kernelConfig, updateConfig, networkConfig, inboundConfig, outboundConfig, advancedConfig, defaultRouteConfig)
         JSONSTRUCT_REGISTER_NOCOPYMOVE(Qv2rayConfigObject,                                                                   //
-                                       A(config_version, autoStartId, lastConnectedId, autoStartBehavior, logLevel),         //
+                                       A(config_version, autoStartId, lastConnectedId, lastConnectedMode, autoStartBehavior, logLevel), //
                                        A(uiConfig, advancedConfig, pluginConfig, updateConfig, kernelConfig, networkConfig), //
                                        A(inboundConfig, outboundConfig, defaultRouteConfig))
     };

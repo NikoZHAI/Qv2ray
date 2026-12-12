@@ -5,6 +5,7 @@
 #include "core/connection/Serialization.hpp"
 
 #include "core/handler/ConfigHandler.hpp"
+#include "core/handler/RouteHandler.hpp"
 #include "core/handler/SubscriptionFiles.hpp"
 
 #include <QTcpServer>
@@ -71,6 +72,8 @@ namespace
       public:
         MessageOpt acceptChanges = Yes, removeMissing = Yes;
         int removalsAsked = 0;
+        QString warning;
+        void MessageBoxWarn(QWidget *, const QString &, const QString &text) override { warning = text; }
         MessageOpt MessageBoxAsk(QWidget *, const QString &, const QString &text, const QList<MessageOpt> &) override
         {
             if (text.contains("no longer listed"))
@@ -136,6 +139,8 @@ namespace
         {
             delete ConnectionManager;
             ConnectionManager = nullptr;
+            delete RouteManager;
+            RouteManager = nullptr;
             delete PluginHost;
             PluginHost = nullptr;
         }
@@ -161,6 +166,142 @@ namespace
         return QByteArray(sampleLink).replace("192.0.2.1", "192.0.2." + QByteArray::number(suffix)).replace("#local", "#" + name);
     }
 }
+
+#ifdef Q_OS_MACOS
+TEST_CASE_METHOD(Fixture, "Explicit reconnect refuses unknown modes, stale membership, missing files and unavailable TUN")
+{
+    REQUIRE(update().added == 1);
+    const ConnectionGroupPair pair{ nodes().first(), group };
+    auto legacy = GlobalConfig.toJson();
+    legacy["lastConnectedId"] = pair.toJson();
+    legacy.remove("lastConnectedMode");
+    GlobalConfig.loadJson(legacy);
+    REQUIRE(GlobalConfig.lastConnectedId == pair);
+    REQUIRE(GlobalConfig.lastConnectedMode == LastConnectionMode::Unknown);
+    SECTION("old settings")
+    {
+        REQUIRE_FALSE(ConnectionManager->ReconnectLastConnection());
+        REQUIRE(app.warning.contains("mode is unknown"));
+    }
+    SECTION("no downgrade when TUN is unavailable")
+    {
+        GlobalConfig.lastConnectedMode = LastConnectionMode::Tun;
+        REQUIRE_FALSE(ConnectionManager->ReconnectLastConnection());
+        REQUIRE(app.warning.contains("not ready"));
+    }
+    SECTION("existing node and group, but no link between them")
+    {
+        GlobalConfig.lastConnectedMode = LastConnectionMode::Ordinary;
+        GlobalConfig.lastConnectedId.groupId = DefaultGroupId;
+        REQUIRE_FALSE(ConnectionManager->ReconnectLastConnection());
+        REQUIRE(app.warning.contains("original group"));
+    }
+    SECTION("the cache must not resurrect a node whose file disappeared")
+    {
+        GlobalConfig.lastConnectedMode = LastConnectionMode::Ordinary;
+        REQUIRE(QFile::remove(path(pair.connectionId)));
+        REQUIRE_FALSE(ConnectionManager->ReconnectLastConnection());
+        REQUIRE(app.warning.contains("original group"));
+    }
+    REQUIRE(ConnectionManager->CurrentConnection().isEmpty());
+}
+
+TEST_CASE_METHOD(Fixture, "A live subscription edit is applied by explicit reconnect, even with TUN preselected")
+{
+    if (qEnvironmentVariableIsEmpty("QV2RAY_TEST_XRAY"))
+        return;
+    app.StartupArguments.noAPI = true;
+    RouteManager = new RouteHandler;
+    GlobalConfig.kernelConfig.enableAPI = false;
+    GlobalConfig.inboundConfig.systemProxySettings.setSystemProxy = false;
+    GlobalConfig.inboundConfig.useHTTP = false;
+    GlobalConfig.inboundConfig.useSocks = true;
+    GlobalConfig.inboundConfig.listenip = "127.0.0.1";
+    auto &routes = GlobalConfig.defaultRouteConfig.connectionConfig;
+    routes.bypassLAN = routes.bypassCN = routes.bypassBT = false;
+    QTcpServer first, second, reserved;
+    for (auto *server : { &first, &second, &reserved })
+        REQUIRE(server->listen(QHostAddress::LocalHost, 0));
+    const auto socks = reserved.serverPort();
+    GlobalConfig.inboundConfig.socksSettings.port = socks;
+    const auto endpoint = [](const QTcpServer &server) {
+        return QByteArray(sampleLink).replace("192.0.2.1:443", "127.0.0.1:" + QByteArray::number(server.serverPort()));
+    };
+    const auto checkPeer = [socks](QTcpServer &expected) {
+        QTcpSocket client;
+        // QProcess::started precedes Xray binding its inbound after a restart.
+        for (int attempt = 0; attempt < 100; ++attempt)
+        {
+            client.connectToHost(QHostAddress::LocalHost, socks);
+            if (client.waitForConnected(100))
+                break;
+            client.abort();
+            QThread::msleep(20);
+        }
+        REQUIRE(client.state() == QAbstractSocket::ConnectedState);
+        client.write(QByteArray::fromHex("050100"));
+        REQUIRE(client.waitForReadyRead(2000));
+        REQUIRE(client.readAll() == QByteArray::fromHex("0500"));
+        client.write(QByteArray::fromHex("050100017f0000010050"));
+        REQUIRE(client.waitForBytesWritten(2000));
+        REQUIRE((expected.hasPendingConnections() || expected.waitForNewConnection(2500)));
+        auto *peer = expected.nextPendingConnection();
+        REQUIRE(peer);
+        peer->abort();
+    };
+    body = endpoint(first).toBase64();
+    REQUIRE(update().added == 1);
+    const ConnectionGroupPair pair{ nodes().first(), group };
+    // A failed start on an occupied port must not overwrite history.
+    REQUIRE_FALSE(ConnectionManager->StartAutomaticConnection(pair));
+    REQUIRE(GlobalConfig.lastConnectedMode == LastConnectionMode::Unknown);
+    reserved.close();
+    int starts = 0;
+    QObject::connect(ConnectionManager, &QvConfigHandler::OnConnected, ConnectionManager, [&starts] { ++starts; });
+    const auto started = ConnectionManager->StartAutomaticConnection(pair);
+    INFO(app.warning.toStdString());
+    REQUIRE(started);
+    REQUIRE(GlobalConfig.lastConnectedId == pair);
+    REQUIRE(GlobalConfig.lastConnectedMode == LastConnectionMode::Ordinary);
+    const auto saved = JsonFromString(StringFromFile(QV2RAY_CONFIG_FILE));
+    REQUIRE(saved.value("lastConnectedId").toObject() == pair.toJson());
+    REQUIRE(saved.value("lastConnectedMode").toInt() == int(LastConnectionMode::Ordinary));
+    ConnectionManager->SetTunModeSelected(true);
+    body = endpoint(second).toBase64();
+    const auto edit = update();
+    REQUIRE(edit.updated == 1);
+    REQUIRE(edit.pendingReconnect == 1);
+    REQUIRE(edit.summary().contains("on reconnect"));
+    REQUIRE(starts == 1);
+    checkPeer(first);
+    REQUIRE(ConnectionManager->ReconnectLastConnection());
+    REQUIRE(starts == 2);
+    checkPeer(second);
+    body = anotherAccount(endpoint(second)).toBase64();
+    const auto replacement = update();
+    REQUIRE(replacement.added == 1);
+    REQUIRE(replacement.inUse == 1);
+    REQUIRE(app.removalsAsked == 0);
+    REQUIRE(ConnectionManager->CurrentConnection() == pair);
+    ConnectionManager->StopConnection();
+    ConnectionManager->RestartConnection();
+    REQUIRE(starts == 2);
+    GlobalConfig.lastConnectedId.clear();
+    GlobalConfig.lastConnectedMode = LastConnectionMode::Unknown;
+    GlobalConfig.loadJson(saved);
+    REQUIRE(ConnectionManager->ReconnectLastConnection());
+    REQUIRE(starts == 3);
+    REQUIRE(ConnectionManager->ConnectionState().ordinary == pair);
+    REQUIRE(ConnectionManager->ConnectionState().selected);
+    ConnectionManager->StopConnection();
+    REQUIRE(update().removed == 1);
+    REQUIRE(app.removalsAsked == 1);
+    REQUIRE(GlobalConfig.lastConnectedId.isEmpty());
+    REQUIRE(GlobalConfig.lastConnectedMode == LastConnectionMode::Unknown);
+    REQUIRE_FALSE(ConnectionManager->ReconnectLastConnection());
+    REQUIRE(starts == 3);
+}
+#endif
 
 TEST_CASE_METHOD(Fixture, "Subscription updates commit only confirmed membership changes")
 {

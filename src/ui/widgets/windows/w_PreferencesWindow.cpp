@@ -429,6 +429,9 @@ void PreferencesWindow::on_buttonBox_accepted()
         {
             StyleManager->ApplyStyle(CurrentConfig.uiConfig.theme);
         }
+        // A background TUN session may have changed while this dialog was open.
+        CurrentConfig.lastConnectedId = GlobalConfig.lastConnectedId;
+        CurrentConfig.lastConnectedMode = GlobalConfig.lastConnectedMode;
         GlobalConfig.loadJson(CurrentConfig.toJson());
         SaveGlobalSettings();
         UIMessageBus.EmitGlobalSignal(QvMBMessage::UPDATE_COLORSCHEME);

@@ -27,6 +27,9 @@ class MainWindow
   public:
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow() override;
+#ifdef Q_OS_MACOS
+    bool RequestReconnect();
+#endif
     void ProcessCommand(QString command, QStringList commands, QMap<QString, QString> args);
 
   signals:

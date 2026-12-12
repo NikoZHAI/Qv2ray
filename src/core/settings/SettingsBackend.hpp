@@ -3,7 +3,7 @@
 
 namespace Qv2ray::core::config
 {
-    void SaveGlobalSettings();
+    bool SaveGlobalSettings();
     bool LocateConfiguration();
     void SetConfigDirPath(const QString &path);
     bool CheckSettingsPathAvailability(const QString &_path, bool checkExistingConfig);

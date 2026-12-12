@@ -125,6 +125,9 @@ namespace Qv2ray::core::handler
         void StopConnection();
         void StopLocalConnection();
         void RestartConnection();
+#ifdef Q_OS_MACOS
+        bool ReconnectLastConnection();
+#endif
         //
         // Connection Operations.
         void ClearGroupUsage(const GroupId &id);
@@ -205,6 +208,9 @@ namespace Qv2ray::core::handler
 
       private:
         bool startOrdinaryConnection(const ConnectionGroupPair &identifier);
+        void rememberConnection(const ConnectionGroupPair &identifier, LastConnectionMode mode);
+        void forgetConnection(const ConnectionGroupPair &identifier);
+        bool canReconnect(const ConnectionGroupPair &identifier) const;
         QSet<GroupId> updatingSubscriptions;
         SubscriptionUpdateResult applySubscription(const GroupId &id, const SubscriptionConfigObject &options,
                                                    const common::network::HttpResponse &response);
@@ -221,6 +227,7 @@ namespace Qv2ray::core::handler
         LatencyTestHost *pingHelper;
         KernelInstanceHandler *kernelHandler;
 #ifdef Q_OS_MACOS
+        QTimer reconnectWait;
         bool tunModeSelected = false;
         platforms::macos::QvTunClient *tunClient;
         ConnectionGroupPair tunConnected;

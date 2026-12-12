@@ -133,6 +133,14 @@ void MainWindow::MWClearSystemProxy()
     }
 }
 
+#ifdef Q_OS_MACOS
+bool MainWindow::RequestReconnect()
+{
+    deferredAutoConnection = false;
+    return ConnectionManager->ReconnectLastConnection();
+}
+#endif
+
 bool MainWindow::StartAutoConnectionEntry()
 {
     if (QvCoreApplication->StartupArguments.noAutoConnection)

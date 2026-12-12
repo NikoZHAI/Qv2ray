@@ -92,7 +92,11 @@ void Qv2rayWidgetApplication::onMessageReceived(quint32 clientId, QByteArray _ms
             }
             case Qv2rayStartupArguments::RECONNECT:
             {
+#ifdef Q_OS_MACOS
+                mainWindow->RequestReconnect();
+#else
                 ConnectionManager->RestartConnection();
+#endif
                 break;
             }
             case Qv2rayStartupArguments::DISCONNECT:

@@ -76,11 +76,18 @@ namespace Qv2ray::core::handler
         connect(kernelHandler, &KernelInstanceHandler::OnCrashed, this, &QvConfigHandler::p_OnKernelCrashed);
         connect(kernelHandler, &KernelInstanceHandler::OnStatsDataAvailable, this, &QvConfigHandler::p_OnStatsDataArrived);
         connect(kernelHandler, &KernelInstanceHandler::OnKernelLogAvailable, this, &QvConfigHandler::OnKernelLogAvailable);
-        connect(kernelHandler, &KernelInstanceHandler::OnConnected, this, &QvConfigHandler::OnConnected);
+        connect(kernelHandler, &KernelInstanceHandler::OnConnected, this, [this](const ConnectionGroupPair &id) {
+            rememberConnection(id, LastConnectionMode::Ordinary);
+            emit OnConnected(id);
+        });
         connect(kernelHandler, &KernelInstanceHandler::OnDisconnected, this, &QvConfigHandler::OnDisconnected);
 #ifdef Q_OS_MACOS
         tunClient = new platforms::macos::QvTunClient(this);
         using Client = platforms::macos::QvTunClient;
+        reconnectWait.setSingleShot(true);
+        connect(&reconnectWait, &QTimer::timeout, this, [] {
+            QvMessageBoxWarn(nullptr, tr("Cannot reconnect"), tr("The TUN service did not report its status in time. Reconnect was cancelled."));
+        });
         connect(tunClient, &Client::RequestFailed, this, [](const QString &message) {
             if (!IsQvAio())
                 QvMessageBoxWarn(nullptr, tr("TUN operation failed"), message);
@@ -113,13 +120,18 @@ namespace Qv2ray::core::handler
                 }
                 if (IsValidId(tunConnected))
                 {
-                    GlobalConfig.lastConnectedId = tunConnected;
+                    rememberConnection(tunConnected, LastConnectionMode::Tun);
                     emit OnConnected(tunConnected);
                 }
             }
             if (!tunClient->IsBusy() && !tunClient->CheckingHttps() && tunClient->HttpsDetail().isEmpty() && IsValidId(tunConnected))
                 QTimer::singleShot(0, this, &QvConfigHandler::CheckTunnelLatency);
             emit OnTunStatusChanged();
+            if (reconnectWait.isActive() && tunClient->GetState() != Client::State::Unavailable)
+            {
+                reconnectWait.stop();
+                ReconnectLastConnection();
+            }
         });
 #endif
         //
@@ -270,6 +282,7 @@ namespace Qv2ray::core::handler
         }
         connections[id].__qvConnectionRefCount -= groups[gid].connections.removeAll(id);
         groups[gid].subscriptionBindings.remove(id.toString());
+        forgetConnection({ id, gid });
 
         if (GlobalConfig.autoStartId == ConnectionGroupPair{ id, gid })
         {
@@ -334,6 +347,7 @@ namespace Qv2ray::core::handler
         }
 
         groups[sourceGid].subscriptionBindings.remove(id.toString());
+        forgetConnection({ id, sourceGid });
         emit OnConnectionRemovedFromGroup({ id, sourceGid });
         emit OnConnectionLinkedWithGroup({ id, targetGid });
         SaveConnectionConfig();
@@ -366,6 +380,7 @@ namespace Qv2ray::core::handler
     {
         CheckValidId(identifier, false);
 #ifdef Q_OS_MACOS
+        reconnectWait.stop();
         if (tunClient->IsTransitioning() || tunClient->IsRestoring())
             return false;
         if (tunModeSelected || tunClient->HasSession())
@@ -382,6 +397,10 @@ namespace Qv2ray::core::handler
 
     bool QvConfigHandler::StartAutomaticConnection(const ConnectionGroupPair &identifier)
     {
+#ifdef Q_OS_MACOS
+        if (reconnectWait.isActive() || !canReconnect(identifier))
+            return false;
+#endif
         return startOrdinaryConnection(identifier);
     }
 
@@ -403,8 +422,6 @@ namespace Qv2ray::core::handler
             return false;
         }
 #endif
-        connections[identifier.connectionId].lastConnected = system_clock::to_time_t(system_clock::now());
-        //
         CONFIGROOT root = GetConnectionRoot(identifier.connectionId);
         const auto fullConfig = RouteManager->GenerateFinalConfig(root, groups[identifier.groupId].routeConfigId);
         //
@@ -415,9 +432,82 @@ namespace Qv2ray::core::handler
             return false;
         }
 
-        GlobalConfig.lastConnectedId = identifier;
         return true;
     }
+
+    bool QvConfigHandler::canReconnect(const ConnectionGroupPair &id) const
+    {
+        if (!IsValidId(id) || !groups[id.groupId].connections.contains(id.connectionId) ||
+            GetConnectionRoot(id.connectionId).value("outbounds").toArray().isEmpty())
+            return false;
+        const QFileInfo file(QV2RAY_CONNECTIONS_DIR + id.connectionId.toString() + QV2RAY_CONFIG_FILE_EXTENSION);
+        return file.isFile() && file.isReadable();
+    }
+
+    void QvConfigHandler::rememberConnection(const ConnectionGroupPair &id, LastConnectionMode mode)
+    {
+        if (!canReconnect(id))
+            return;
+        connections[id.connectionId].lastConnected = system_clock::to_time_t(system_clock::now());
+        if (GlobalConfig.lastConnectedId == id && GlobalConfig.lastConnectedMode == mode)
+            return;
+        GlobalConfig.lastConnectedId = id;
+        GlobalConfig.lastConnectedMode = mode;
+        if (!SaveGlobalSettings())
+            QvMessageBoxWarn(nullptr, tr("Cannot save settings"), tr("Could not save the last connection and its mode."));
+    }
+
+    void QvConfigHandler::forgetConnection(const ConnectionGroupPair &id)
+    {
+        if (GlobalConfig.lastConnectedId != id)
+            return;
+        GlobalConfig.lastConnectedId.clear();
+        GlobalConfig.lastConnectedMode = LastConnectionMode::Unknown;
+        if (!SaveGlobalSettings())
+            QvMessageBoxWarn(nullptr, tr("Cannot save settings"), tr("Could not clear the last connection."));
+    }
+
+#ifdef Q_OS_MACOS
+    // Explicit requests can restore an idle session. Edits and signal-triggered
+    // restarts must only reapply a running connection, even with TUN selected.
+    bool QvConfigHandler::ReconnectLastConnection()
+    {
+        using State = platforms::macos::QvTunClient::State;
+        const auto reject = [](const QString &reason) {
+            QvMessageBoxWarn(nullptr, tr("Cannot reconnect"), reason);
+            return false;
+        };
+        const auto view = ConnectionState();
+        if (reconnectWait.isActive() || tunClient->IsTransitioning() || view.restoring)
+            return reject(tr("A connection change or network recovery is in progress. Wait for it to finish."));
+        if (view.state == State::Unavailable && tunClient->ProtectionStatusExpected())
+        {
+            // On cold launch the daemon may already own the connection.
+            reconnectWait.start(4000);
+            tunClient->Refresh();
+            return true;
+        }
+
+        auto target = view.reconnectTarget();
+        auto mode = view.hasSession ? LastConnectionMode::Tun : LastConnectionMode::Ordinary;
+        if (target.isEmpty())
+        {
+            if (view.hasSession)
+                return reject(tr("Resolve the protected TUN session before reconnecting."));
+            target = GlobalConfig.lastConnectedId;
+            mode = GlobalConfig.lastConnectedMode;
+        }
+        if (!canReconnect(target))
+            return reject(tr("The last node is unavailable in its original group. Select a node and connect manually."));
+        if (mode == LastConnectionMode::Ordinary)
+            return startOrdinaryConnection(target);
+        if (mode != LastConnectionMode::Tun)
+            return reject(tr("The last connection mode is unknown. Connect manually once before using --reconnect."));
+        if (!view.hasSession && !view.ready)
+            return reject(tr("The TUN service is not ready. Check its status before reconnecting."));
+        return EnableTun(target);
+    }
+#endif
 
     void QvConfigHandler::RestartConnection()
     {
@@ -442,6 +532,7 @@ namespace Qv2ray::core::handler
     void QvConfigHandler::StopConnection()
     {
 #ifdef Q_OS_MACOS
+        reconnectWait.stop();
         if (tunClient->HasSession() || tunClient->IsBusy())
         {
             tunClient->Disable();
@@ -471,6 +562,7 @@ namespace Qv2ray::core::handler
     {
         if (tunClient->HasSession() || tunClient->IsTransitioning() || selected == tunModeSelected)
             return;
+        reconnectWait.stop();
         tunModeSelected = selected;
         emit OnTunStatusChanged();
     }
@@ -507,6 +599,7 @@ namespace Qv2ray::core::handler
 
     bool QvConfigHandler::EnableTun(const ConnectionGroupPair &identifier)
     {
+        reconnectWait.stop();
         CheckValidId(identifier, false);
         if (!tunClient->HasSession() && IsQvAio() && components::proxy::HasOtherMacSystemProxy())
         {

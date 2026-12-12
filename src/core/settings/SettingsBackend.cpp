@@ -13,10 +13,10 @@ constexpr auto QV2RAY_CONFIG_PATH_ENV_NAME = "QV2RAY_CONFIG_PATH";
 
 namespace Qv2ray::core::config
 {
-    void SaveGlobalSettings()
+    bool SaveGlobalSettings()
     {
         const auto str = JsonToString(GlobalConfig.toJson());
-        StringToFile(str, QV2RAY_CONFIG_FILE);
+        return StringToFile(str, QV2RAY_CONFIG_FILE);
     }
 
     void SetConfigDirPath(const QString &path)

@@ -371,8 +371,7 @@ namespace Qv2ray::core::handler
             const ConnectionGroupPair pair{ cid, id };
             if (GlobalConfig.autoStartId == pair)
                 GlobalConfig.autoStartId.clear();
-            if (GlobalConfig.lastConnectedId == pair)
-                GlobalConfig.lastConnectedId.clear();
+            forgetConnection(pair);
             PluginHost->SendEvent({ Events::ConnectionEntry::RemovedFromGroup, nextConnections.value(cid).displayName, "" });
             emit OnConnectionRemovedFromGroup(pair);
         }

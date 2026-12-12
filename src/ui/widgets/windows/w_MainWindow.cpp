@@ -343,8 +343,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), QvStateObject("Ma
     graphWidgetMenu->addAction(action_RCM_CopyGraph);
     connect(action_RCM_CopyGraph, &QAction::triggered, this, &MainWindow::Action_CopyGraphAsImage);
     //
-    // Find and start if there is an auto-connection
+    // A cold --reconnect owns this startup, including when it has to wait for the daemon.
+#ifdef Q_OS_MACOS
+    const auto connectionStarted = QvCoreApplication->StartupArguments.arguments.contains(Qv2rayStartupArguments::RECONNECT)
+                                       ? RequestReconnect()
+                                       : StartAutoConnectionEntry();
+#else
     const auto connectionStarted = StartAutoConnectionEntry();
+#endif
 
     if (!connectionStarted && !ConnectionManager->GetConnections().isEmpty())
     {

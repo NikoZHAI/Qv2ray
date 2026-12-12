@@ -57,7 +57,34 @@ def subscription_runner(binary, work, app):
     return runner
 
 
-def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False, stats_api=False, subscription_test=None):
+def reconnect_running(run_app, env, socks_port, destination):
+    """Send both commands through the temporary profile's single-instance channel."""
+    def send(option):
+        subprocess.run([*run_app, option], env=env, check=True, timeout=10, capture_output=True)
+
+    send("--disconnect")
+    for _ in range(60):
+        with socket.socket() as probe:
+            probe.settimeout(0.2)
+            if probe.connect_ex(("127.0.0.1", socks_port)):
+                break
+        time.sleep(0.1)
+    else:
+        raise RuntimeError("The running app did not close the ordinary proxy on --disconnect.")
+    send("--reconnect")
+    token = "/" + uuid.uuid4().hex
+    for _ in range(40):
+        reply = subprocess.run(["/usr/bin/curl", "--noproxy", "", "--max-time", "1", "-fsS",
+                                "--socks5-hostname", f"127.0.0.1:{socks_port}",
+                                f"http://127.0.0.1:{destination}{token}"], capture_output=True)
+        if reply.stdout == token.encode():
+            return
+        time.sleep(0.25)
+    raise RuntimeError("Warm --reconnect did not restore the packaged proxy.")
+
+
+def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False, stats_api=False, subscription_test=None,
+          reconnect=False):
     subprocess.run(["/usr/sbin/pkgutil", "--expand-full", pkg, work / "expanded"], check=True)
     archive, = (work / "expanded").rglob("release.tar.gz")
     payload = work / "release"
@@ -139,8 +166,17 @@ def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False, st
             node = subprocess.Popen(server, stdout=node_log, stderr=subprocess.STDOUT)
             try:
                 previous_total = 0
-                for attempt in range(2 if recover else 1):
-                    app_process = subprocess.Popen(run_app, stdout=app_log, stderr=subprocess.STDOUT,
+                for attempt in range(2 if recover or reconnect else 1):
+                    command = run_app
+                    if attempt and reconnect:
+                        settings = json.loads((profile / "Qv2ray.conf").read_text())
+                        if settings.get("lastConnectedMode") != 1 or settings.get("lastConnectedId") != settings["autoStartId"]:
+                            raise RuntimeError("The ordinary node and mode were not saved together.")
+                        # A successful startup must come from the explicit command alone.
+                        settings["autoStartBehavior"] = 0
+                        write_json(profile / "Qv2ray.conf", settings)
+                        command = [*run_app, "--reconnect"]
+                    app_process = subprocess.Popen(command, stdout=app_log, stderr=subprocess.STDOUT,
                                                    start_new_session=True, env=app_env)
                     try:
                         token = "/" + uuid.uuid4().hex
@@ -165,6 +201,11 @@ def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False, st
                                 for name in ("Builtin Protocol Support", "Builtin Subscription Support"):
                                     if logs.count(f'Loaded plugin: "{name}"') < attempt + 1:
                                         raise RuntimeError(f"The packaged {name} plugin did not load.")
+                                if attempt and reconnect:
+                                    reconnect_running(run_app, app_env, socks_port, destination)
+                                    if (work / "app.log").read_text().count("Starting " + expected_core + " ") != 3:
+                                        raise RuntimeError("Unexpected number of core starts during reconnect.")
+                                    print("Cold and warm --reconnect restored the ordinary proxy.")
                                 break
                             time.sleep(0.25)
                         else:
@@ -206,10 +247,11 @@ if __name__ == "__main__":
     args.add_argument("--legacy-server", action="store_true", help="use the specified V2Ray 4 for the local VMess server as well")
     args.add_argument("--stats-api", action="store_true", help="check the statistics API and persisted traffic counters on exit")
     args.add_argument("--subscription-test", type=Path, help="run the subscriptions test binary against the extracted plugins")
+    args.add_argument("--reconnect", action="store_true", help="verify cold and warm --reconnect through the packaged app")
     options = args.parse_args()
     if options.legacy_server and not options.external_v2ray:
         args.error("--legacy-server requires --external-v2ray pointing to V2Ray 4")
     package = options.pkg.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="qv-aio-smoke-", dir="/private/tmp") as scratch:
         smoke(package, Path(scratch), options.recover_index, options.external_v2ray, options.legacy_server, options.stats_api,
-              options.subscription_test)
+              options.subscription_test, options.reconnect)
