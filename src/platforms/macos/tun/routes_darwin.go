@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"os/exec"
+	"slices"
 	"strings"
 )
 
@@ -67,6 +68,36 @@ func ChooseTunnelAddresses() (TunnelAddresses, error) {
 // This mirrors Xray's native macOS path, where IPv6 steering uses interface
 // routes and the point-to-point IPv4 peer provides the DNS address.
 func ConfigureUTun(ctx context.Context, name string, addresses TunnelAddresses, routes []netip.Prefix) error {
+	return configureUTun(ctx, name, addresses, routes, netip.Addr{})
+}
+
+// Keep the server reachable through the original physical routing table.
+// All added routes still belong to utun and disappear with its descriptor.
+func captureExcept(routes []netip.Prefix, endpoint netip.Addr, connectedLAN ...netip.Prefix) []netip.Prefix {
+	var result []netip.Prefix
+	for _, prefix := range routes {
+		if !prefix.Contains(endpoint) {
+			result = append(result, prefix)
+			continue
+		}
+		for bits := prefix.Bits() + 1; bits <= endpoint.BitLen(); bits++ {
+			sibling := endpoint.AsSlice()
+			sibling[(bits-1)/8] ^= 1 << (7 - ((bits - 1) % 8))
+			ip, _ := netip.AddrFromSlice(sibling)
+			part := netip.PrefixFrom(ip, bits).Masked()
+			// More-specific synthetic routes must not override a connected
+			// subnet when the chosen server is on or next to the LAN.
+			if !slices.ContainsFunc(connectedLAN, func(lan netip.Prefix) bool {
+				return lan.Bits() <= bits && lan.Contains(part.Addr())
+			}) {
+				result = append(result, part)
+			}
+		}
+	}
+	return result
+}
+
+func configureUTun(ctx context.Context, name string, addresses TunnelAddresses, routes []netip.Prefix, endpoint netip.Addr, connectedLAN ...netip.Prefix) error {
 	if !utunName.MatchString(name) || !addresses.Local.Is4() || !addresses.Peer.Is4() ||
 		addresses.Local == addresses.Peer {
 		return errors.New("invalid interface or IPv4 peer for TUN")
@@ -79,7 +110,20 @@ func ConfigureUTun(ctx context.Context, name string, addresses TunnelAddresses, 
 	if _, err := macCommand(ctx, "/sbin/ifconfig", name, "inet", addresses.Local.String(), addresses.Peer.String(), "mtu", "1500", "up"); err != nil {
 		return fmt.Errorf("could not configure the TUN interface: %w", err)
 	}
-	ownedRoutes := append([]netip.Prefix(nil), routes...)
+	for _, prefix := range routes {
+		if prefix.Addr().Is6() {
+			// Darwin needs an IPv6 address on the interface before it will
+			// select IPv6 routes through it. Mirror Xray's native utun
+			// setup by deriving a scoped link-local address from local IPv4.
+			ip := addresses.Local.As4()
+			local6 := netip.AddrFrom16([16]byte{0: 0xfe, 1: 0x80, 12: ip[0], 13: ip[1], 14: ip[2], 15: ip[3]})
+			if _, err := macCommand(ctx, "/sbin/ifconfig", name, "inet6", local6.String(), "prefixlen", "64", "alias"); err != nil {
+				return fmt.Errorf("could not enable IPv6 on the TUN interface: %w", err)
+			}
+			break
+		}
+	}
+	ownedRoutes := captureExcept(routes, endpoint, connectedLAN...)
 	peerRouted := false
 	for _, prefix := range ownedRoutes {
 		peerRouted = peerRouted || prefix.Contains(addresses.Peer)
@@ -100,14 +144,28 @@ func ConfigureUTun(ctx context.Context, name string, addresses TunnelAddresses, 
 			return fmt.Errorf("could not add TUN route %s: %w", prefix, err)
 		}
 	}
-	return checkUTunRoutes(ctx, name, addresses.Peer, ownedRoutes)
+	return checkUTunRoutes(ctx, name, addresses.Peer, routes, endpoint)
 }
 
-func checkUTunRoutes(ctx context.Context, name string, peer netip.Addr, routes []netip.Prefix) error {
+func checkUTunRoutes(ctx context.Context, name string, peer netip.Addr, routes []netip.Prefix, endpoint netip.Addr) error {
 	for _, prefix := range routes {
 		address := representativeAddress(prefix)
-		if iface, err := routeInterface(ctx, address); err != nil || iface != name {
-			return fmt.Errorf("the route for %s does not use the tunnel", prefix)
+		if address == endpoint {
+			if prefix.Bits() == endpoint.BitLen() {
+				continue
+			}
+			if next := address.Next(); prefix.Contains(next) {
+				address = next
+			} else {
+				address = address.Prev()
+			}
+		}
+		iface, err := routeInterface(ctx, address)
+		if err != nil {
+			return fmt.Errorf("could not inspect the tunnel route for %s: %w", prefix, err)
+		}
+		if iface != name {
+			return fmt.Errorf("the route for %s uses %s, expected %s", prefix, iface, name)
 		}
 	}
 	if iface, err := routeInterface(ctx, peer); err != nil || iface != name {

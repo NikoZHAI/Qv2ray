@@ -22,9 +22,10 @@ PFCTL = "/sbin/pfctl"
 ANCHOR = "com.apple/000-qv2ray-tun-lab"
 LAB_DIRECTORY = Path("/private/var/run/qv2ray-tun-lab")
 XRAY_VERSION = "26.11.9"
+CONTROL_PROTOCOL = 2
 CONTROL_SOCKET = "/var/run/qv2ray-tun/control.sock"
 SERVICE_STATES = (
-    "disabled", "enabling", "protected-connecting", "connected",
+    "disabled", "enabling", "protected-awaiting-handover", "protected-connecting", "connected",
     "protected-offline", "disabling", "protection-unverified",
 )
 
@@ -36,7 +37,7 @@ def vmess_baseline(profile, port):
     outbound = profile["outbounds"][0]
     if outbound.get("protocol") != "vmess":
         raise ValueError("The selected profile must use VMess.")
-    if outbound.get("proxySettings") or outbound.get("sendThrough"):
+    if outbound.get("proxySettings") or outbound.get("sendThrough") not in (None, "", "0.0.0.0", "::"):
         raise ValueError("The selected profile uses an additional outbound or bind address.")
     servers = outbound["settings"]["vnext"]
     if len(servers) != 1 or len(servers[0]["users"]) != 1:
@@ -131,7 +132,7 @@ def read_service_status():
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(2)
         connection.connect(CONTROL_SOCKET)
-        connection.sendall(b'{"version":1,"action":"status"}\n')
+        connection.sendall(json.dumps({"version": CONTROL_PROTOCOL, "action": "status"}).encode() + b"\n")
         with connection.makefile("rb") as response:
             line = response.readline(65537)
     if not line.endswith(b"\n") or len(line) > 65536:
@@ -140,7 +141,7 @@ def read_service_status():
     if not isinstance(reply, dict):
         raise ValueError("The TUN helper did not return a usable status.")
     status = reply.get("status")
-    if (reply.get("version") != 1 or reply.get("error") or
+    if (reply.get("version") != CONTROL_PROTOCOL or reply.get("error") or
             not isinstance(status, dict) or status.get("state") not in SERVICE_STATES):
         raise ValueError("The TUN helper did not return a usable status.")
     return status
@@ -148,7 +149,7 @@ def read_service_status():
 
 def service_status(args):
     if sys.platform != "darwin":
-        raise ValueError("Query the TUN service inside an isolated macOS VM.")
+        raise ValueError("Query the TUN service on macOS.")
     if not 0 < args.timeout <= 120:
         raise ValueError("Choose a status waiting time between 1 and 120 seconds.")
     end = time.monotonic() + args.timeout
@@ -304,7 +305,9 @@ def main():
     udp.add_argument("--echo-address", required=True)
     udp.add_argument("--echo-port", type=int, required=True)
     service = subcommands.add_parser("service-status", help="read the macOS helper state for VM evidence")
-    service.add_argument("--isolated-macos-vm", required=True, action="store_true")
+    target = service.add_mutually_exclusive_group(required=True)
+    target.add_argument("--isolated-macos-vm", action="store_true")
+    target.add_argument("--host-maintenance", action="store_true")
     service.add_argument("--expect", choices=SERVICE_STATES)
     service.add_argument("--timeout", type=int, default=30)
     experiment = subcommands.add_parser("pf-experiment", help="check or temporarily load the lab filter")

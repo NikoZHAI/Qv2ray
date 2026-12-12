@@ -11,13 +11,14 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/Qv2ray/Qv2ray/src/platforms/macos/tun"
 )
 
-const runtimeDirectory = "/var/run/qv2ray-tun-state"
+var runtimeDirectory = "/var/run/qv2ray-tun-state"
 
 func run(args []string) error {
 	options := flag.NewFlagSet("qv2ray-tund", flag.ContinueOnError)
@@ -27,7 +28,7 @@ func run(args []string) error {
 	dnsUID := options.Uint("dns-uid", 0, "dedicated node resolver service user")
 	dnsGID := options.Uint("dns-gid", 0, "dedicated node resolver service group")
 	probe := options.String("probe-host", "example.com", "public DNS probe domain")
-	capture := options.String("capture-prefixes", "", "comma-separated limited-route VM test prefixes")
+	capture := options.String("capture-prefixes", "", "comma-separated limited-route test prefixes")
 	recover := options.Bool("release-after-stop", false, "release a stopped service's protection from the local console")
 	if err := options.Parse(args); err != nil {
 		return err
@@ -77,6 +78,9 @@ func run(args []string) error {
 		// drops its temporary resolver and all its utun descriptors on exit.
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		if err := journal.VerifyTunnelCleanup(ctx); err != nil {
+			return err
+		}
 		if err := filter.Release(ctx); err != nil {
 			return err
 		}
@@ -104,7 +108,7 @@ func run(args []string) error {
 		log.Printf("TUN core unavailable: %v", err)
 	}
 	var session *tun.Session
-	platform, err := tun.NewDarwinPlatform(filter, xray, uint32(*dnsUID), uint32(*dnsGID), prefixes, *probe, func(generation uint64) {
+	platform, err := tun.NewDarwinPlatform(filter, journal, xray, uint32(*dnsUID), uint32(*dnsGID), prefixes, *probe, func(generation uint64) {
 		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		session.CoreExited(cleanup, generation)
@@ -113,7 +117,35 @@ func run(args []string) error {
 		return err
 	}
 	session = tun.NewSession(platform, journal)
+	var readinessLock sync.Mutex
+	var checked time.Time
+	var readiness string
+	session.SetInstallationCheck(func() string {
+		readinessLock.Lock()
+		defer readinessLock.Unlock()
+		if time.Since(checked) < 30*time.Second {
+			return readiness
+		}
+		checked = time.Now()
+		readiness = ""
+		if xray == nil {
+			readiness = "Xray version or installation is invalid"
+			return readiness
+		}
+		probe, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		if err := filter.CheckAttachment(probe); err != nil {
+			readiness = err.Error()
+			return readiness
+		}
+		return ""
+	})
 	intent, err := journal.Load()
+	if err == nil && intent == nil && !filter.HasRecoveryRecord() {
+		cleanup, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err = journal.VerifyTunnelCleanup(cleanup)
+		cancel()
+	}
 	if err != nil || intent != nil || filter.HasRecoveryRecord() {
 		if markerErr := journal.MarkProtectionPending(); markerErr != nil {
 			return markerErr
@@ -122,14 +154,14 @@ func run(args []string) error {
 		return err
 	}
 	if err != nil {
-		log.Printf("could not load TUN intent: %v", err)
-		session.RequireRecovery("The saved TUN session is unreadable. Disable TUN to clear its protection.")
+		log.Printf("could not verify TUN recovery records: %v", err)
+		session.RequireRecovery("The previous TUN session needs recovery. Disable TUN to clear its protection.")
 	} else if intent != nil {
 		restore, cancel := context.WithTimeout(ctx, 25*time.Second)
 		err := session.Recover(restore, *intent)
 		cancel()
 		if err != nil {
-			log.Printf("could not restore TUN: %v", err)
+			log.Printf("could not restore TUN: %s", session.Status().Message)
 		}
 	} else if filter.HasRecoveryRecord() {
 		session.RequireRecovery("TUN protection may still be active. Disable TUN before reconnecting.")
@@ -137,7 +169,7 @@ func run(args []string) error {
 	monitorDone := make(chan struct{})
 	go func() {
 		defer close(monitorDone)
-		tun.MonitorNetwork(ctx, session, func(err error) { log.Printf("TUN reconciliation: %v", err) })
+		tun.MonitorNetwork(ctx, session, func(error) { log.Printf("TUN reconciliation: %s", session.Status().Message) })
 	}()
 	listenerError := session.ServeLocal(ctx, int(*owner))
 	cancelService()

@@ -314,6 +314,11 @@ namespace Qv2ray::core::kernel
         return std::nullopt;
     }
 
+    bool V2RayKernelInstance::ProcessStopped() const
+    {
+        return vProcess->state() == QProcess::NotRunning;
+    }
+
     void V2RayKernelInstance::StopConnection()
     {
         if (apiEnabled)

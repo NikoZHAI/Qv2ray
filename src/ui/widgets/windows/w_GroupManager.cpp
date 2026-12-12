@@ -231,6 +231,7 @@ void GroupManager::onRCMActionTriggered_Copy()
         const auto &connectionId = ConnectionId(connId);
         ConnectionManager->CreateConnection(ConnectionManager->GetConnectionRoot(connectionId), GetDisplayName(connectionId), groupId, true);
     }
+    ConnectionManager->SaveConnectionConfig();
     reloadConnectionsList(currentGroupId);
 }
 
@@ -345,7 +346,8 @@ void GroupManager::on_buttonBox_accepted()
         RouteManager->SetDNSSettings(routeId, dnsSettingsGB->isChecked(), dns, fakedns);
         RouteManager->SetAdvancedRouteSettings(routeId, routeSettingsGB->isChecked(), routeSettingsWidget->GetRouteConfig());
     }
-    // Nothing?
+    ConnectionManager->SaveConnectionConfig();
+    RouteManager->SaveRoutes();
 }
 
 void GroupManager::on_groupList_itemSelectionChanged()

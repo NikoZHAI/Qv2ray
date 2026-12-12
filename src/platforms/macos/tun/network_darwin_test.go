@@ -63,3 +63,48 @@ func TestDefaultRouteProbeDoesNotUseLoopback(t *testing.T) {
 		}
 	}
 }
+
+func TestCaptureExceptServer(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"0.0.0.0/1", "1.0.0.1"}, {"198.51.100.0/24", "198.51.100.0"},
+		{"198.51.100.0/24", "198.51.100.255"}, {"198.51.100.1/32", "198.51.100.1"},
+		{"::/1", "2001:db8::1"}, {"8000::/1", "ffff::1"},
+	} {
+		parent := netip.MustParsePrefix(pair[0])
+		node := netip.MustParseAddr(pair[1])
+		routes := captureExcept([]netip.Prefix{parent}, node)
+		// Exactly one sibling for every level down to the excluded host:
+		// disjoint siblings therefore cover the entire original prefix minus one IP.
+		if len(routes) != node.BitLen()-parent.Bits() {
+			t.Fatalf("bad route count for %s", parent)
+		}
+		for i, r := range routes {
+			if r.Bits() != parent.Bits()+i+1 || !parent.Contains(r.Addr()) || r.Contains(node) {
+				t.Fatalf("invalid sibling %s for %s", r, node)
+			}
+			for _, other := range routes[:i] {
+				if other.Overlaps(r) {
+					t.Fatalf("overlapping capture routes %s and %s", r, other)
+				}
+			}
+		}
+	}
+	input := []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32"), netip.MustParsePrefix("2001:db8::1/128")}
+	for _, endpoint := range []netip.Addr{{}, netip.MustParseAddr("203.0.113.18")} {
+		got := captureExcept(input, endpoint)
+		if len(got) != 2 || got[0] != input[0] || got[1] != input[1] {
+			t.Fatal("changed unrelated capture prefixes")
+		}
+	}
+}
+
+func TestServerExceptionPreservesConnectedLAN(t *testing.T) {
+	lan := netip.MustParsePrefix("192.168.1.0/24")
+	for _, node := range []netip.Addr{netip.MustParseAddr("192.168.1.20"), netip.MustParseAddr("192.168.0.2")} {
+		for _, part := range captureExcept(publicRoutes, node, lan) {
+			if part.Contains(node) || (lan.Contains(part.Addr()) && part.Bits() >= lan.Bits()) {
+				t.Fatalf("unexpected capture %s", part)
+			}
+		}
+	}
+}

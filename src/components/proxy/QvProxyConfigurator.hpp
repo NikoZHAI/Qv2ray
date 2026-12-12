@@ -5,8 +5,13 @@
 //
 namespace Qv2ray::components::proxy
 {
-    void ClearSystemProxy();
-    void SetSystemProxy(const QString &address, int http_port, int socks_port);
+    bool ClearSystemProxy();
+    bool SetSystemProxy(const QString &address, int http_port, int socks_port);
+#ifdef Q_OS_MACOS
+    bool SetMacSystemProxy(const QString &address, int httpPort, int socksPort);
+    bool HasOtherMacSystemProxy();
+    QString RestoreMacSystemProxy(bool requireInactive);
+#endif
 } // namespace Qv2ray::components::proxy
 
 using namespace Qv2ray::components;

@@ -16,6 +16,7 @@ namespace Qv2ray::core::kernel
         //
         std::optional<QString> StartConnection(const CONFIGROOT &root);
         void StopConnection();
+        bool ProcessStopped() const;
         bool IsKernelRunning() const
         {
             return kernelStarted;

@@ -289,6 +289,8 @@ namespace Qv2ray::core::handler
 
     void KernelInstanceHandler::StopConnection()
     {
+        if (!isConnected && !vCoreInstance->ProcessStopped())
+            vCoreInstance->StopConnection();
         if (isConnected)
         {
             const auto inboundPorts = GetInboundPorts();

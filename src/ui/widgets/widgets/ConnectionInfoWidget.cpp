@@ -5,6 +5,7 @@
 #include "ui/common/QRCodeHelper.hpp"
 #include "ui/widgets/common/WidgetUIBase.hpp"
 #include "utils/QvHelpers.hpp"
+#include <QCheckBox>
 
 constexpr auto INDEX_CONNECTION = 0;
 constexpr auto INDEX_GROUP = 1;
@@ -34,7 +35,11 @@ void ConnectionInfoWidget::updateColorScheme()
     auto isDarkTheme = GlobalConfig.uiConfig.useDarkTheme;
     qrPixmapBlured = BlurImage(ColorizeImage(qrPixmap, isDarkTheme ? QColor(Qt::black) : QColor(Qt::white), 0.7), 35);
     qrLabel->setPixmap(IsComplexConfig(connectionId) ? QPixmap(":/assets/icons/qv2ray.png") : (isRealPixmapShown ? qrPixmap : qrPixmapBlured));
-    const auto isCurrentItem = KernelInstance->CurrentConnection().connectionId == connectionId;
+#ifdef Q_OS_MACOS
+    if (IsQvAio())
+        return;
+#endif
+    const auto isCurrentItem = ConnectionManager->IsConnected({ connectionId, groupId });
     connectBtn->setIcon(QIcon(isCurrentItem ? QV2RAY_COLORSCHEME_FILE("stop") : QV2RAY_COLORSCHEME_FILE("start")));
 }
 
@@ -67,7 +72,10 @@ void ConnectionInfoWidget::ShowDetails(const ConnectionGroupPair &_identifier)
     //
     editBtn->setEnabled(isConnection);
     editJsonBtn->setEnabled(isConnection);
-    connectBtn->setEnabled(isConnection);
+#ifdef Q_OS_MACOS
+    if (!IsQvAio())
+#endif
+        connectBtn->setEnabled(isConnection);
     stackedWidget->setCurrentIndex(isConnection ? INDEX_CONNECTION : INDEX_GROUP);
     if (isConnection)
     {
@@ -91,12 +99,19 @@ void ConnectionInfoWidget::ShowDetails(const ConnectionGroupPair &_identifier)
         isRealPixmapShown = false;
         qrLabel->setPixmap(IsComplexConfig(connectionId) ? QPixmap(":/assets/icons/qv2ray.png") : qrPixmapBlured);
         qrLabel->setScaledContents(true);
-        const auto isCurrentItem = KernelInstance->CurrentConnection().connectionId == connectionId;
+#ifdef Q_OS_MACOS
+        if (IsQvAio())
+            return;
+#endif
+        const auto isCurrentItem = ConnectionManager->IsConnected({ connectionId, groupId });
         connectBtn->setIcon(QIcon(isCurrentItem ? QV2RAY_COLORSCHEME_FILE("stop") : QV2RAY_COLORSCHEME_FILE("start")));
     }
     else
     {
-        connectBtn->setIcon(QIcon(QV2RAY_COLORSCHEME_FILE("start")));
+#ifdef Q_OS_MACOS
+        if (!IsQvAio())
+#endif
+            connectBtn->setIcon(QIcon(QV2RAY_COLORSCHEME_FILE("start")));
         groupNameLabel->setText(GetDisplayName(groupId));
         QStringList shareLinks;
         for (const auto &connection : ConnectionManager->GetConnections(groupId))
@@ -142,8 +157,47 @@ void ConnectionInfoWidget::OnGroupRenamed(const GroupId &id, const QString &oldN
     }
 }
 
+#ifdef Q_OS_MACOS
+void ConnectionInfoWidget::InstallModeSelector(QCheckBox *selector)
+{
+    horizontalLayout->insertWidget(1, selector);
+    connectBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    connectBtn->setAutoRaise(false);
+    connectBtn->setMinimumHeight(27);
+    connectBtn->setMinimumWidth(84);
+    connNameLabel->setTextFormat(Qt::PlainText);
+    connNameLabel->setMinimumWidth(75);
+    connNameLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    horizontalLayout_2->setStretch(0, 1);
+    horizontalLayout->setSpacing(5);
+    horizontalSpacer->changeSize(3, 0, QSizePolicy::Fixed, QSizePolicy::Fixed);
+}
+
+void ConnectionInfoWidget::SetPrimaryAction(const QString &text, bool stop, bool enabled, bool pending)
+{
+    const QString name = ConnectionManager->IsValidId(connectionId) ? GetDisplayName(connectionId) : tr("节点详情");
+    connNameLabel->setText(connNameLabel->fontMetrics().elidedText(name, Qt::ElideRight, qMax(75, connNameLabel->width())));
+    connNameLabel->setToolTip(name);
+    connectBtn->setText(text);
+    connectBtn->setAccessibleName(text);
+    connectBtn->setToolTip(text);
+    connectBtn->setIcon(pending ? QIcon() : QIcon(stop ? QV2RAY_COLORSCHEME_FILE("stop") : QV2RAY_COLORSCHEME_FILE("start")));
+    connectBtn->setEnabled(enabled);
+    const auto &tun = ConnectionManager->TunClient();
+    latencyBtn->setEnabled(!tun.HasSession() || (!tun.CheckingHttps() && ConnectionManager->IsConnected({connectionId, groupId})));
+    latencyBtn->setToolTip(tun.HasSession() ? tr("通过当前隧道测试 HTTPS 延迟") : tr("Latency Test"));
+}
+#endif
+
 void ConnectionInfoWidget::on_connectBtn_clicked()
 {
+#ifdef Q_OS_MACOS
+    if (IsQvAio())
+    {
+        emit PrimaryActionRequested();
+        return;
+    }
+#endif
     if (ConnectionManager->IsConnected({ connectionId, groupId }))
     {
         ConnectionManager->StopConnection();
@@ -202,6 +256,10 @@ bool ConnectionInfoWidget::eventFilter(QObject *object, QEvent *event)
 
 void ConnectionInfoWidget::OnConnected(const ConnectionGroupPair &id)
 {
+#ifdef Q_OS_MACOS
+    if (IsQvAio())
+        return;
+#endif
     if (id == ConnectionGroupPair{ connectionId, groupId })
     {
         connectBtn->setIcon(QIcon(QV2RAY_COLORSCHEME_FILE("stop")));
@@ -210,6 +268,10 @@ void ConnectionInfoWidget::OnConnected(const ConnectionGroupPair &id)
 
 void ConnectionInfoWidget::OnDisConnected(const ConnectionGroupPair &id)
 {
+#ifdef Q_OS_MACOS
+    if (IsQvAio())
+        return;
+#endif
     if (id == ConnectionGroupPair{ connectionId, groupId })
     {
         connectBtn->setIcon(QIcon(QV2RAY_COLORSCHEME_FILE("start")));

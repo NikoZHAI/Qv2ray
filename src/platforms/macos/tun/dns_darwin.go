@@ -109,6 +109,9 @@ func (r *ResolverLease) Close(ctx context.Context) error {
 	}
 }
 
+var errResolverNotPrimary = errors.New("macOS did not select the TUN resolver as its primary resolver")
+var errResolverNoAnswer = errors.New("the TUN resolver did not answer the startup query")
+
 // Verify waits for configd to rank the tunnel resolver first and queries that
 // endpoint directly, so an existing system cache cannot satisfy the probe.
 func (r *ResolverLease) Verify(ctx context.Context, probeHost string) error {
@@ -124,7 +127,7 @@ func (r *ResolverLease) Verify(ctx context.Context, probeHost string) error {
 		}
 		select {
 		case <-ctx.Done():
-			return errors.New("macOS did not select the TUN resolver as its primary resolver")
+			return errResolverNotPrimary
 		case <-ticker.C:
 		}
 	}
@@ -137,7 +140,7 @@ func (r *ResolverLease) Verify(ctx context.Context, probeHost string) error {
 	name := strings.TrimSuffix(probeHost, ".") + "."
 	addresses, err := resolver.LookupNetIP(ctx, "ip4", name)
 	if err != nil || len(addresses) == 0 {
-		return errors.New("the TUN resolver did not answer the startup query")
+		return errResolverNoAnswer
 	}
 	return nil
 }

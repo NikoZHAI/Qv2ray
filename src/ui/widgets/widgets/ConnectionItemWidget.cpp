@@ -156,6 +156,20 @@ void ConnectionItemWidget::OnLatencyTestFinished(const ConnectionId &id, const i
 {
     if (id == connectionId)
     {
+        if (average == LATENCY_TEST_VALUE_NODATA)
+        {
+            latencyLabel->setText(tr("Not Tested"));
+            return;
+        }
+#ifdef Q_OS_MACOS
+        if (ConnectionManager->TunClient().HasSession() && ConnectionManager->IsConnected(Identifier()))
+        {
+            latencyLabel->setText(average == LATENCY_TEST_VALUE_ERROR ? tr("HTTPS 失败") : tr("%1 ms").arg(average));
+            latencyLabel->setToolTip(ConnectionManager->TunClient().HttpsDetail());
+            return;
+        }
+#endif
+        latencyLabel->setToolTip({});
         latencyLabel->setText(average == LATENCY_TEST_VALUE_ERROR ? tr("Error") : QSTRN(average) + tr("ms"));
     }
 }

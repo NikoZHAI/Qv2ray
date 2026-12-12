@@ -8,6 +8,7 @@
 #include "ui/widgets/widgets/ConnectionItemWidget.hpp"
 #include "ui_w_MainWindow.h"
 
+#include <QCheckBox>
 #include <QHostAddress>
 #include <QMainWindow>
 #include <QMenu>
@@ -138,10 +139,38 @@ class MainWindow
     DECL_ACTION(tray_RootMenu, tray_action_Stop);
 #ifdef Q_OS_MACOS
     DECL_ACTION(tray_RootMenu, tray_action_Tun);
+    QAction *tunModeAction = nullptr;
+    QCheckBox *tunModeCheck = nullptr;
+    QLabel *tunTitle = nullptr;
+    QLabel *tunDetail = nullptr;
+    QLabel *tunMetrics = nullptr;
+    QFrame *tunBanner = nullptr;
+    QPushButton *tunSecondary = nullptr;
+    QPushButton *tunProbe = nullptr;
+    QCheckBox *tunDebug = nullptr;
+    QPushButton *copyDiagnostics = nullptr;
+    QTextDocument *tunLogDocument = nullptr;
+    QAction *switchTunLog = nullptr;
+    QString tunError;
+    QString tunSpeed;
+    QString chartSession;
+    bool hadTunnelSession = false;
+    bool justDisabled = false;
+    bool exitAfterDisable = false;
+    bool allowQuit = false;
+    bool askingQuit = false;
+    bool ConfirmTunnelExit();
+    void SetupAioControls();
+    void RefreshAioControls();
+    void ShowTunnelLogs();
+    void CopyDiagnostics();
+    ConnectionGroupPair SelectedNode() const;
+    bool eventFilter(QObject *object, QEvent *event) override;
+    void ConnectSelectedNode();
     bool deferredAutoConnection = false;
     bool displayingTunConnection = false;
     bool displayingTunStatus = false;
-    bool systemProxyConfigured = false;
+    DECL_ACTION(tray_RootMenu, tray_action_TunResume);
 #endif
     DECL_ACTION(tray_RootMenu, tray_action_SetBypassCN);
     DECL_ACTION(tray_RootMenu, tray_action_ClearBypassCN);

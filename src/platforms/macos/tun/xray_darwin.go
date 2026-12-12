@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,7 +12,7 @@ import (
 	"time"
 )
 
-const xrayExecutable = "/usr/local/libexec/qv2ray-tun/xray"
+var xrayExecutable = "/usr/local/libexec/qv2ray-tun/xray"
 
 // Xray runs under a dedicated identity. The service provides typed configuration
 // on stdin and passes only its owned utun descriptor to the child.
@@ -82,15 +81,15 @@ type XrayProcess struct {
 	done    chan struct{}
 }
 
-func (x *Xray) Start(configuration []byte, device *os.File, onExit func()) (*XrayProcess, error) {
+func (x *Xray) Start(configuration []byte, device *os.File, onExit func(), report func(string, string)) (*XrayProcess, error) {
 	if device == nil || onExit == nil {
 		return nil, errors.New("TUN requires a device and a child exit handler")
 	}
 	command := exec.Command(xrayExecutable, "run", "-c", "stdin:")
 	x.configureCommand(command)
 	command.Stdin = bytes.NewReader(configuration)
-	command.Stdout = io.Discard
-	command.Stderr = io.Discard
+	diagnostics := &coreDiagnostics{report: report}
+	command.Stdout, command.Stderr = diagnostics, diagnostics
 	command.ExtraFiles = []*os.File{device}
 	command.Env = append(command.Env, "XRAY_TUN_FD=3")
 	if err := command.Start(); err != nil {

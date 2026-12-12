@@ -6,7 +6,7 @@
 #include "core/handler/KernelInstanceHandler.hpp"
 
 #ifdef Q_OS_MACOS
-#include "platforms/macos/QvTunClient.hpp"
+#include "platforms/macos/QvConnectionState.hpp"
 #endif
 
 namespace Qv2ray::common::network
@@ -69,18 +69,25 @@ namespace Qv2ray::core::handler
             return groups[id];
         }
 
-        bool IsConnected(const ConnectionGroupPair &id) const
+        ConnectionGroupPair CurrentConnection() const
         {
 #ifdef Q_OS_MACOS
             if (tunClient->HasSession())
-                return !id.isEmpty() && tunConnected == id;
+                return tunConnected;
 #endif
-            return kernelHandler->CurrentConnection() == id;
+            return kernelHandler->CurrentConnection();
         }
 
+        bool IsConnected(const ConnectionGroupPair &id) const { return !id.isEmpty() && CurrentConnection() == id; }
+
 #ifdef Q_OS_MACOS
-        const platforms::macos::QvTunClient &TunClient() const { return *tunClient; }
+        platforms::macos::QvTunClient &TunClient() const { return *tunClient; }
+        bool TunModeSelected() const { return tunModeSelected; }
+        void SetTunModeSelected(bool selected);
+        platforms::macos::ConnectionState ConnectionState() const;
+        void TriggerConnectionAction(const ConnectionGroupPair &target);
         bool EnableTun(const ConnectionGroupPair &id);
+        void CheckTunnelLatency();
 #endif
 
         inline void IgnoreSubscriptionUpdate(const GroupId &group)
@@ -167,7 +174,6 @@ namespace Qv2ray::core::handler
         void OnKernelCrashed(const ConnectionGroupPair &id, const QString &errMessage);
 #ifdef Q_OS_MACOS
         void OnTunStatusChanged();
-        void OnTunTakingOver();
 #endif
         //
       private slots:
@@ -193,8 +199,10 @@ namespace Qv2ray::core::handler
         LatencyTestHost *pingHelper;
         KernelInstanceHandler *kernelHandler;
 #ifdef Q_OS_MACOS
+        bool tunModeSelected = false;
         platforms::macos::QvTunClient *tunClient;
         ConnectionGroupPair tunConnected;
+        QString lastTunSession;
 #endif
     };
 

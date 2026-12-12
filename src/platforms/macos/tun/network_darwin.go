@@ -14,7 +14,7 @@ static int qv_primary_interface(SCDynamicStoreRef store, CFStringRef key,
     }
     int result = -1;
     if (CFGetTypeID(value) == CFDictionaryGetTypeID()) {
-        CFStringRef interface = CFDictionaryGetValue(value, kSCPropNetPrimaryInterface);
+        CFStringRef interface = CFDictionaryGetValue(value, CFSTR("PrimaryInterface"));
         if (interface != NULL && CFGetTypeID(interface) == CFStringGetTypeID() &&
             CFStringGetCString(interface, name, capacity, kCFStringEncodingUTF8)) {
             result = 1;

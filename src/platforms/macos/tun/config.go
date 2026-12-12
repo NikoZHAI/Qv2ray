@@ -126,8 +126,15 @@ func ParseProfile(data []byte) (Node, error) {
 		return Node{}, errors.New("TUN requires one VMess outbound")
 	}
 	outbound := profile.Outbounds[0]
-	if outbound.Mux.Enabled || outbound.SendThrough != "" {
-		return Node{}, errors.New("TUN supports VMess profiles without mux or a custom bind address")
+	if outbound.Mux.Enabled {
+		return Node{}, errors.New("TUN requires mux to be disabled for the selected VMess connection")
+	}
+	// Qv2ray writes 0.0.0.0 for its default outbound. Wildcard source
+	// addresses leave interface selection to the TUN service.
+	switch outbound.SendThrough {
+	case "", "0.0.0.0", "::":
+	default:
+		return Node{}, errors.New("TUN requires the default outbound bind address (sendThrough) for this connection")
 	}
 	if len(outbound.Settings.VNext) != 1 || len(outbound.Settings.VNext[0].Users) != 1 {
 		return Node{}, errors.New("TUN requires one VMess server and one user")
@@ -305,7 +312,7 @@ func (n Node) XrayConfig(tunnel TunnelConfig) ([]byte, error) {
 	tunTag, dnsTag, proxyTag := "qv2ray-tun", "qv2ray-dns", "qv2ray-vmess"
 	dnsAddress := fmt.Sprintf("%s/%d", tunnel.DNSAddress, tunnel.DNSAddress.BitLen())
 	return json.Marshal(object{
-		"log":      object{"loglevel": "none"},
+		"log":      object{"loglevel": "warning", "access": "none"},
 		"inbounds": []object{{"protocol": "tun", "tag": tunTag, "port": 0, "settings": object{"name": tunnel.Interface}}},
 		"outbounds": []object{
 			{"protocol": "vmess", "tag": proxyTag, "streamSettings": stream, "settings": object{

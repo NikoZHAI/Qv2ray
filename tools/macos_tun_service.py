@@ -1,9 +1,10 @@
-"""Stage or remove the Qv2ray TUN LaunchDaemon on an isolated macOS VM."""
+"""Stage, verify, or recover the Qv2ray TUN LaunchDaemon from a macOS console."""
 
 import argparse
 import contextlib
 import fcntl
 import grp
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -17,11 +18,15 @@ import tempfile
 import time
 import uuid
 
+from tun_lab import XRAY_VERSION, read_service_status
+
 
 LABEL = "org.qv2ray.tun"
 FILES = Path("/usr/local/libexec/qv2ray-tun")
 DAEMON = FILES / "qv2ray-tund"
 XRAY = FILES / "xray"
+PF_BACKUP = FILES / "pf.conf.before-qv2ray"
+ACCOUNTS = FILES / "accounts.json"
 PLIST = Path("/Library/LaunchDaemons") / f"{LABEL}.plist"
 PF_CONFIG = Path("/private/etc/pf.conf")
 RUNTIME = Path("/private/var/run/qv2ray-tun-state")
@@ -29,15 +34,17 @@ CONTROL = Path("/private/var/run/qv2ray-tun")
 INSTALL_LOCK = Path("/private/var/run/qv2ray-tun-install.lock")
 LAUNCHCTL = "/bin/launchctl"
 PFCTL = "/sbin/pfctl"
+DSCL = "/usr/bin/dscl"
+SERVICE_NAMES = ("_qv2ray_xray", "_qv2ray_dns")
 ENVIRONMENT = {"LC_ALL": "C", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
 PF_STOCK_ANCHOR = b'anchor "com.apple/*"'
 PF_MARKER = b'# Qv2ray TUN service\nanchor "org.qv2ray.tun" quick\n'
 
 
-def run(*command, stdin=None, check=True):
+def run(*command, stdin=None, check=True, **options):
     return subprocess.run(
         command, input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        env=ENVIRONMENT, timeout=30, check=check,
+        env=ENVIRONMENT, timeout=30, check=check, **options,
     )
 
 
@@ -54,12 +61,14 @@ def make_private_installation_path():
     FILES.mkdir(mode=0o755)
 
 
-def write_atomic(path, content, permissions):
+def write_atomic(path, content, permissions, group=None):
     fd, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as destination:
             destination.write(content)
             destination.flush()
+            if group is not None:
+                os.fchown(destination.fileno(), -1, group)
             os.fchmod(destination.fileno(), permissions)
             os.fsync(destination.fileno())
         os.replace(name, path)
@@ -73,7 +82,7 @@ def stage_pf_anchor(original):
     lines = original.splitlines(keepends=True)
     matches = [index for index, line in enumerate(lines) if line.strip() == PF_STOCK_ANCHOR]
     if len(matches) != 1:
-        raise ValueError("Expected one stock Apple filtering anchor in the VM's PF file.")
+        raise ValueError("Expected one stock Apple filtering anchor in the PF configuration.")
     lines.insert(matches[0], PF_MARKER)
     return b"".join(lines)
 
@@ -102,55 +111,198 @@ def launchd_arguments(args):
     return command
 
 
-def install(args):
-    if FILES.exists() or PLIST.exists():
-        raise ValueError("A TUN installation already exists. Remove it first.")
-    if not is_root_controlled(PF_CONFIG) or not PF_CONFIG.is_file():
-        raise ValueError("The VM's PF configuration must be a root-controlled regular file.")
-    if not is_root_controlled(PLIST.parent):
-        raise ValueError("The launchd job directory must be controlled by root.")
-    original = PF_CONFIG.read_bytes()
-    permissions = stat.S_IMODE(PF_CONFIG.stat().st_mode)
-    staged = stage_pf_anchor(original)
-    parsed = run(PFCTL, "-o", "none", "-nvf", "-", stdin=staged)
+def assert_first_anchor(rules):
     filter_lines = [
-        b" ".join(line.split()) for line in parsed.stdout.splitlines()
+        b" ".join(line.split()) for line in rules.splitlines()
         if line.lstrip().startswith((b"anchor ", b"pass ", b"block ", b"match ", b"antispoof "))
     ]
     expected = b'anchor "org.qv2ray.tun" quick'
     if not filter_lines or filter_lines[0] not in (expected, expected + b" all"):
-        raise ValueError("Could not confirm from PF's parser that the TUN anchor is the first filter rule.")
-    command = launchd_arguments(args)
+        raise ValueError("The Qv2ray anchor must be the first PF filter rule.")
+
+
+def plan_accounts(args):
+    if args.core_user or args.resolver_user:
+        if not args.core_user or not args.resolver_user:
+            raise ValueError("Supply both existing service users.")
+        launchd_arguments(args)
+        return []
+    if not args.host_maintenance:
+        raise ValueError("Supply both existing service users in the isolated VM.")
+    args.core_user, args.resolver_user = SERVICE_NAMES
+    owner = pwd.getpwnam(args.owner)
+    if owner.pw_uid < 100:
+        raise ValueError("Select a non-root local GUI owner.")
+    used = set()
+    for table, attribute in (("Users", "UniqueID"), ("Users", "PrimaryGroupID"), ("Groups", "PrimaryGroupID")):
+        for line in run(DSCL, ".", "-list", f"/{table}", attribute).stdout.decode().splitlines():
+            name, _, number = line.rpartition(" ")
+            if name.rstrip() in SERVICE_NAMES:
+                raise ValueError(f"A reserved Qv2ray account name already exists: {name.rstrip()}")
+            used.add(int(number))
+    free_ids = [entry for entry in range(499, 400, -1) if entry not in used]
+    if len(free_ids) < len(SERVICE_NAMES):
+        raise ValueError("No separate local service account IDs are available.")
+    return [
+        {"name": name, "id": uid, "userUUID": str(uuid.uuid4()).upper(), "groupUUID": str(uuid.uuid4()).upper()}
+        for name, uid in zip(SERVICE_NAMES, free_ids)
+    ]
+
+
+def create_accounts(accounts):
+    for account in accounts:
+        name, uid = account["name"], str(account["id"])
+        for path, identity, attributes in (
+            (f"/Groups/{name}", account["groupUUID"], {"PrimaryGroupID": uid, "Password": "*"}),
+            (f"/Users/{name}", account["userUUID"], {
+                "UniqueID": uid, "PrimaryGroupID": uid, "UserShell": "/usr/bin/false",
+                "NFSHomeDirectory": "/var/empty", "Password": "*", "IsHidden": "1",
+            }),
+        ):
+            # Creating with the UUID in the same command makes partial staging recoverable.
+            run(DSCL, ".", "-create", path, "GeneratedUID", identity)
+            for key, value in attributes.items():
+                run(DSCL, ".", "-create", path, key, value)
+
+
+def remove_created_accounts():
+    if not ACCOUNTS.exists():
+        return
+    if not is_root_controlled(ACCOUNTS) or not ACCOUNTS.is_file():
+        raise ValueError("The service-account record is not owned by this installation.")
+    accounts = json.loads(ACCOUNTS.read_bytes())
+    for account in accounts:
+        name = account["name"]
+        if name not in SERVICE_NAMES:
+            raise ValueError("Unexpected name in the service-account record.")
+        for path, identity in ((f"/Users/{name}", account["userUUID"]), (f"/Groups/{name}", account["groupUUID"])):
+            uuid.UUID(identity)
+            result = run(DSCL, ".", "-read", path, "GeneratedUID", check=False)
+            if result.returncode:
+                if b"eDSRecordNotFound" in result.stdout + result.stderr:
+                    continue
+                result.check_returncode()
+            if result.stdout.decode().strip() != f"GeneratedUID: {identity}":
+                raise ValueError(f"The account record changed after staging: {path}")
+            run(DSCL, ".", "-delete", path)
+    ACCOUNTS.unlink()
+
+
+def inspect_staging(args):
+    if os.path.lexists(FILES) or os.path.lexists(PLIST):
+        raise ValueError("A TUN installation already exists. Check or uninstall it first.")
+    if not is_root_controlled(PF_CONFIG) or not PF_CONFIG.is_file():
+        raise ValueError("The PF configuration must be a root-controlled regular file.")
+    if not is_root_controlled(PLIST.parent):
+        raise ValueError("The launchd job directory must be controlled by root.")
+    if args.capture_prefixes:
+        for item in args.capture_prefixes.split(","):
+            if ipaddress.ip_network(item).prefixlen == 0:
+                raise ValueError("Use specific test destination prefixes for limited-route verification.")
+    original = PF_CONFIG.read_bytes()
+    staged = stage_pf_anchor(original)
+    assert_first_anchor(run(PFCTL, "-o", "none", "-nvf", "-", stdin=staged).stdout)
+    accounts = plan_accounts(args)
+    for executable in (args.daemon, args.xray):
+        if not executable.is_file():
+            raise ValueError(f"Missing executable: {executable}")
+        if args.host_maintenance:
+            run("/usr/bin/lipo", str(executable.resolve()), "-verify_arch", "arm64")
+    return original, staged, accounts
+
+
+def check_xray(uid, gid):
+    result = run(str(XRAY), "version", user=uid, group=gid, extra_groups=[], cwd="/var/empty")
+    if result.stdout.split()[:2] != [b"Xray", XRAY_VERSION.encode()]:
+        raise ValueError(f"Stage Xray {XRAY_VERSION} for this build.")
+
+
+def install(args):
+    original, staged, accounts = inspect_staging(args)
+    if args.action == "plan":
+        print("PF parser and binary paths passed. The plan did not write files, install accounts, or load PF.")
+        if accounts:
+            print("Installer will create separate hidden Xray and DNS accounts.")
+        return
+    if args.host_maintenance and pwd.getpwnam(args.owner).pw_uid != Path("/dev/console").stat().st_uid:
+        raise ValueError("Use the selected GUI owner's local macOS console.")
+
+    pf_metadata = PF_CONFIG.stat()
+    permissions = stat.S_IMODE(pf_metadata.st_mode)
     binaries = ((DAEMON, args.daemon.read_bytes()), (XRAY, args.xray.read_bytes()))
-    job = plistlib.dumps({
-        "Label": LABEL,
-        "ProgramArguments": command,
-        "RunAtLoad": True,
-        "KeepAlive": True,
-        "AbandonProcessGroup": False,
-        "ProcessType": "Background",
-    })
     make_private_installation_path()
     staged_pf = False
     try:
+        write_atomic(PF_BACKUP, original, 0o600)
+        if accounts:
+            write_atomic(ACCOUNTS, json.dumps(accounts).encode(), 0o600)
+            create_accounts(accounts)
+        command = launchd_arguments(args)
+        job = plistlib.dumps({
+            "Label": LABEL,
+            "ProgramArguments": command,
+            "RunAtLoad": True,
+            "KeepAlive": True,
+            "AbandonProcessGroup": False,
+            "ProcessType": "Background",
+        })
         for path, content in binaries:
             write_atomic(path, content, 0o755)
-        # Keep the launchd file absent until its executable and PF attachment
-        # are staged. The initial VM boot loads them through the normal OS path.
+        core = pwd.getpwnam(args.core_user)
+        check_xray(core.pw_uid, core.pw_gid)
         if PF_CONFIG.read_bytes() != original:
             raise ValueError("The PF configuration changed during staging.")
-        write_atomic(PF_CONFIG, staged, permissions)
+        write_atomic(PF_CONFIG, staged, permissions, pf_metadata.st_gid)
         staged_pf = True
         write_atomic(PLIST, job, 0o644)
-    except (OSError, ValueError):
+    except (OSError, KeyError, ValueError, subprocess.SubprocessError):
         if staged_pf and PF_CONFIG.read_bytes() == staged:
-            write_atomic(PF_CONFIG, original, permissions)
+            write_atomic(PF_CONFIG, original, permissions, pf_metadata.st_gid)
         PLIST.unlink(missing_ok=True)
         for path, _ in binaries:
             path.unlink(missing_ok=True)
+        remove_created_accounts()
+        PF_BACKUP.unlink(missing_ok=True)
         FILES.rmdir()
         raise
-    print("Staged the TUN service and PF attachment. Reboot the isolated VM to load them.")
+    print(f"Staged {LABEL}. Original PF configuration saved at {PF_BACKUP}.")
+    print("Reboot in the maintenance window, then run verify from the local console.")
+
+
+def read_installed_job():
+    for path in (FILES, DAEMON, XRAY, PLIST, PF_CONFIG):
+        if not is_root_controlled(path):
+            raise ValueError(f"The installed path is not controlled by root: {path}")
+    if PF_CONFIG.read_bytes().count(PF_MARKER) != 1:
+        raise ValueError("The staged PF configuration is missing the Qv2ray attachment.")
+    job = plistlib.loads(PLIST.read_bytes())
+    arguments = job["ProgramArguments"]
+    if job["Label"] != LABEL or arguments[0] != str(DAEMON):
+        raise ValueError("The staged LaunchDaemon does not match Qv2ray TUN.")
+    return job
+
+
+def verify():
+    arguments = read_installed_job()["ProgramArguments"]
+    check_xray(int(arguments[arguments.index("--core-uid") + 1]), int(arguments[arguments.index("--core-gid") + 1]))
+    live_rules = run(PFCTL, "-sr").stdout
+    filtering = (b" ".join(line.split()) for line in live_rules.splitlines())
+    first_live_rule = next((line for line in filtering if line and not line.startswith(
+        (b"scrub-anchor ", b"scrub ", b"no scrub "))), b"")
+    expected = b'anchor "org.qv2ray.tun" quick'
+    if first_live_rule not in (expected, expected + b" all"):
+        raise ValueError("The Qv2ray anchor is not at the start of the live PF rules.")
+    for line in run(PFCTL, "-v", "-s", "Interfaces").stdout.splitlines():
+        fields = line.split(maxsplit=1)
+        if len(fields) == 2 and b"skip" in fields[1].lower() and fields[0] != b"lo0":
+            raise ValueError("An interface other than lo0 is configured to skip PF.")
+    run(LAUNCHCTL, "print", f"system/{LABEL}")
+    status = read_service_status()
+    if status["state"] == "disabled" and run(PFCTL, "-a", LABEL, "-sr").stdout.strip():
+        raise ValueError("The daemon reports disabled but its PF anchor contains rules.")
+    print(json.dumps(status))
+    if status["state"] != "disabled":
+        raise ValueError("Disable the existing TUN session before starting maintenance verification.")
 
 
 def stop_job():
@@ -160,6 +312,43 @@ def stop_job():
         run(LAUNCHCTL, "bootout", job)
     elif b"Could not find service" not in registered.stderr:
         registered.check_returncode()
+
+
+def use_full_routes():
+    job = read_installed_job()
+    arguments = job["ProgramArguments"]
+    owner_uid = int(arguments[arguments.index("--owner-uid") + 1])
+    if Path("/dev/console").stat().st_uid != owner_uid:
+        raise ValueError("Use the selected GUI owner's local macOS console.")
+
+    if run(LAUNCHCTL, "print", f"system/{LABEL}", check=False).returncode == 0:
+        verify()
+        if "--capture-prefixes" not in arguments:
+            return
+        stop_job()
+
+    # Recheck after bootout in case the GUI enabled TUN concurrently.
+    # A retry after an interrupted reload can proceed with the job absent.
+    if run(PFCTL, "-a", LABEL, "-sr").stdout.strip() or (CONTROL / "protection-pending").exists() or any(
+        (RUNTIME / name).exists() for name in ("intent.json", "pf.json", "tunnel.json")
+    ):
+        raise ValueError("Disable TUN or run local recovery before changing the capture routes.")
+
+    if "--capture-prefixes" in arguments:
+        start = arguments.index("--capture-prefixes")
+        del arguments[start:start + 2]
+        write_atomic(PLIST, plistlib.dumps(job), 0o644)
+    run(LAUNCHCTL, "bootstrap", "system", str(PLIST))
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            read_service_status()
+            break
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.2)
+    verify()
 
 
 def stop_and_release():
@@ -210,25 +399,33 @@ def release_anchor_only():
 
 
 def uninstall():
+    if FILES.exists() and (not is_root_controlled(FILES) or not FILES.is_dir()):
+        raise ValueError("The TUN installation directory is not controlled by root.")
+    if PLIST.exists():
+        if not is_root_controlled(PLIST) or plistlib.loads(PLIST.read_bytes()).get("ProgramArguments", [None])[0] != str(DAEMON):
+            raise ValueError("The installed job does not match Qv2ray TUN.")
     if DAEMON.exists():
         stop_and_release()
     elif PLIST.exists() or any((RUNTIME / name).exists() for name in ("intent.json", "pf.json")):
         raise ValueError("Restore the installed recovery executable before removing the job.")
     if not is_root_controlled(PF_CONFIG):
-        raise ValueError("The VM's PF configuration is not controlled by root.")
+        raise ValueError("The PF configuration is not controlled by root.")
     original = PF_CONFIG.read_bytes()
     matches = original.count(PF_MARKER)
     if matches > 1 or original.count(b'anchor "org.qv2ray.tun"') != matches:
-        raise ValueError("The installed PF attachment was changed. Inspect the VM's PF file before uninstalling.")
+        raise ValueError("The installed PF attachment was changed. Inspect the PF configuration before uninstalling.")
     if matches == 1:
         modified = original.replace(PF_MARKER, b"", 1)
         run(PFCTL, "-nvf", "-", stdin=modified)
         if PF_CONFIG.read_bytes() != original:
-            raise ValueError("The VM's PF configuration changed during uninstall.")
-        write_atomic(PF_CONFIG, modified, stat.S_IMODE(PF_CONFIG.stat().st_mode))
+            raise ValueError("The PF configuration changed during uninstall.")
+        pf_metadata = PF_CONFIG.stat()
+        write_atomic(PF_CONFIG, modified, stat.S_IMODE(pf_metadata.st_mode), pf_metadata.st_gid)
     PLIST.unlink(missing_ok=True)
     DAEMON.unlink(missing_ok=True)
     XRAY.unlink(missing_ok=True)
+    remove_created_accounts()
+    PF_BACKUP.unlink(missing_ok=True)
     if FILES.is_dir():
         FILES.rmdir()
     print("Removed the job and its rules. A reboot removes the empty PF attachment from the live root ruleset.")
@@ -246,26 +443,39 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subcommands = parser.add_subparsers(dest="action", required=True)
     staging = subcommands.add_parser("install")
-    staging.add_argument("--daemon", type=Path, required=True)
-    staging.add_argument("--xray", type=Path, required=True)
-    staging.add_argument("--owner", required=True)
-    staging.add_argument("--core-user", required=True)
-    staging.add_argument("--resolver-user", required=True)
-    staging.add_argument("--probe-host", default="example.com")
-    staging.add_argument("--capture-prefixes", default="")
+    planning = subcommands.add_parser("plan", help="check staging inputs without making changes")
+    for command in (staging, planning):
+        command.add_argument("--daemon", type=Path, required=True)
+        command.add_argument("--xray", type=Path, required=True)
+        command.add_argument("--owner", required=True)
+        command.add_argument("--core-user")
+        command.add_argument("--resolver-user")
+        command.add_argument("--probe-host", default="example.com")
+        command.add_argument("--capture-prefixes", default="")
+    verifying = subcommands.add_parser("verify", help="check the loaded service and PF attachment after reboot")
+    full_routes = subcommands.add_parser("use-full-routes", help="reload the disabled job with full routes after limited-route testing")
     uninstalling = subcommands.add_parser("uninstall")
-    recovery = subcommands.add_parser("recover", help="stop the job and release protection at the VM console")
+    recovery = subcommands.add_parser("recover", help="stop the job and release protection at the local console")
     recovery.add_argument("--anchor-only", action="store_true", help="clear only the installed Qv2ray PF rules without the daemon")
-    for command in (staging, uninstalling, recovery):
-        command.add_argument("--isolated-macos-vm", required=True, action="store_true")
+    for command in (staging, planning, verifying, full_routes, uninstalling, recovery):
+        target = command.add_mutually_exclusive_group(required=True)
+        target.add_argument("--isolated-macos-vm", action="store_true")
+        target.add_argument("--host-maintenance", action="store_true")
     args = parser.parse_args()
 
-    if sys.platform != "darwin" or os.geteuid() != 0:
-        parser.error("Run from an administrator console inside an isolated macOS VM.")
+    if sys.platform != "darwin" or (os.geteuid() != 0 and args.action != "plan"):
+        parser.error("Use a macOS console and run privileged operations as root.")
     try:
+        if args.action == "plan":
+            install(args)
+            return 0
         with installation_lock():
             if args.action == "install":
                 install(args)
+            elif args.action == "verify":
+                verify()
+            elif args.action == "use-full-routes":
+                use_full_routes()
             elif args.action == "uninstall":
                 uninstall()
             elif args.anchor_only:

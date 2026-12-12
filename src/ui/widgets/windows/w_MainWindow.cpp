@@ -43,6 +43,10 @@ QvMessageBusSlotImpl(MainWindow)
         {
             retranslateUi(this);
             UpdateActionTranslations();
+#ifdef Q_OS_MACOS
+            if (tunModeAction)
+                RefreshAioControls();
+#endif
             break;
         }
     }
@@ -86,6 +90,8 @@ void MainWindow::OnRecentConnectionsMenuReadyToShow()
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), QvStateObject("MainWindow")
 {
     setupUi(this);
+    if (QCoreApplication::applicationName() == "qv2ray-aio")
+        setWindowTitle("Qv2ray AIO");
     addStateOptions("width", { [&] { return width(); }, [&](QJsonValue val) { resize(val.toInt(), size().height()); } });
     addStateOptions("height", { [&] { return height(); }, [&](QJsonValue val) { resize(size().width(), val.toInt()); } });
     addStateOptions("x", { [&] { return x(); }, [&](QJsonValue val) { move(val.toInt(), y()); } });
@@ -123,7 +129,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), QvStateObject("Ma
     UpdateActionTranslations();
     //
     //
-    connect(ConnectionManager, &QvConfigHandler::OnKernelCrashed, [this](const ConnectionGroupPair &, const QString &reason) {
+    connect(ConnectionManager, &QvConfigHandler::OnKernelCrashed, this, [this](const ConnectionGroupPair &, const QString &reason) {
         MWShowWindow();
         QvMessageBoxWarn(this, tr("Kernel terminated."),
                          tr("The kernel terminated unexpectedly:") + NEWLINE + reason + NEWLINE + NEWLINE +
@@ -176,7 +182,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), QvStateObject("Ma
     tray_RootMenu->addAction(tray_action_Stop);
     tray_RootMenu->addAction(tray_action_Restart);
 #ifdef Q_OS_MACOS
+    if (IsQvAio())
+    {
+        SetupAioControls();
+    }
     tray_RootMenu->addAction(tray_action_Tun);
+    tray_RootMenu->addAction(tray_action_TunResume);
+    if (QCoreApplication::applicationName() == "qv2ray-aio")
+        tray_RootMenu->addAction(tr("打开 AIO 维护工具"), this, [] {
+            QProcess::startDetached("/usr/bin/open", { "/Applications/Qv2ray AIO Maintenance.app" });
+        });
     connect(tray_action_Tun, &QAction::triggered, this, [this] {
         deferredAutoConnection = false;
         if (ConnectionManager->TunClient().HasSession())
@@ -193,9 +208,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), QvStateObject("Ma
         }
         ConnectionManager->EnableTun(id);
     });
-    connect(ConnectionManager, &QvConfigHandler::OnTunTakingOver, this, [this] {
-        if (systemProxyConfigured && !GlobalConfig.inboundConfig.systemProxySettings.setSystemProxy)
-            MWClearSystemProxy();
+    tray_action_TunResume->setText(tr("Resume TUN"));
+    connect(tray_action_TunResume, &QAction::triggered, this, [this] {
+        const auto id = ConnectionManager->TunClient().Selection();
+        if (ConnectionManager->IsValidId(id))
+            ConnectionManager->EnableTun(id);
+        else
+            QvMessageBoxWarn(this, tr("Resume TUN"), tr("The saved connection is missing. Disable TUN before selecting another connection."));
     });
     connect(ConnectionManager, &QvConfigHandler::OnTunStatusChanged, this, &MainWindow::UpdateTunStatus);
     UpdateTunStatus();
@@ -206,7 +225,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), QvStateObject("Ma
     //
     connect(tray_action_ToggleVisibility, &QAction::triggered, this, &MainWindow::MWToggleVisibility);
     connect(tray_action_Preferences, &QAction::triggered, this, &MainWindow::on_preferencesBtn_clicked);
-    connect(tray_action_Start, &QAction::triggered, [this] { ConnectionManager->StartConnection(lastConnected); });
+#ifdef Q_OS_MACOS
+    if (tunModeAction)
+        connect(tray_action_Start, &QAction::triggered, this, &MainWindow::ConnectSelectedNode);
+    else
+#endif
+        connect(tray_action_Start, &QAction::triggered, [this] { ConnectionManager->StartConnection(lastConnected); });
     connect(tray_action_Stop, &QAction::triggered, ConnectionManager, &QvConfigHandler::StopConnection);
     connect(tray_action_Restart, &QAction::triggered, ConnectionManager, &QvConfigHandler::RestartConnection);
     connect(tray_action_Quit, &QAction::triggered, this, &MainWindow::Action_Exit);
@@ -229,6 +253,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), QvStateObject("Ma
     logRCM_Menu->addSeparator();
     logRCM_Menu->addAction(action_RCM_SwitchCoreLog);
     logRCM_Menu->addAction(action_RCM_SwitchQv2rayLog);
+#ifdef Q_OS_MACOS
+    if (switchTunLog)
+        logRCM_Menu->addAction(switchTunLog);
+#endif
     connect(masterLogBrowser, &QTextBrowser::customContextMenuRequested, [this](const QPoint &) { logRCM_Menu->popup(QCursor::pos()); });
     connect(action_RCM_SwitchCoreLog, &QAction::triggered, [this] { masterLogBrowser->setDocument(vCoreLogDocument); });
     connect(action_RCM_SwitchQv2rayLog, &QAction::triggered, [this] { masterLogBrowser->setDocument(qvLogDocument); });
@@ -318,21 +346,36 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), QvStateObject("Ma
 
     if (!connectionStarted && !ConnectionManager->GetConnections().isEmpty())
     {
-        // Select the first connection.
-        const auto groups = ConnectionManager->AllGroups();
-        if (!groups.isEmpty())
+        ConnectionGroupPair initial;
+#ifdef Q_OS_MACOS
+        if (tunModeAction && ConnectionManager->IsValidId(GlobalConfig.lastConnectedId) &&
+            ConnectionManager->GetConnections(GlobalConfig.lastConnectedId.groupId).contains(GlobalConfig.lastConnectedId.connectionId))
+            initial = GlobalConfig.lastConnectedId;
+#endif
+        if (initial.isEmpty())
         {
-            const auto connections = ConnectionManager->GetConnections(groups.first());
-            if (!connections.empty())
+            for (const auto &group : ConnectionManager->AllGroups())
             {
-                const auto index = modelHelper->GetConnectionPairIndex({ connections.first(), groups.first() });
-                connectionTreeView->setCurrentIndex(index);
-                on_connectionTreeView_clicked(index);
+                const auto connections = ConnectionManager->GetConnections(group);
+                if (!connections.isEmpty())
+                {
+                    initial = { connections.first(), group };
+                    break;
+                }
             }
+        }
+        if (!initial.isEmpty())
+        {
+            const auto index = modelHelper->GetConnectionPairIndex(initial);
+            connectionTreeView->setCurrentIndex(index);
+            on_connectionTreeView_clicked(index);
         }
     }
     ReloadRecentConnectionList();
-    //
+#ifdef Q_OS_MACOS
+    if (tunModeAction)
+        RefreshAioControls();
+#endif
     //
     if (!connectionStarted || !GlobalConfig.uiConfig.startMinimized)
         MWShowWindow();
@@ -465,7 +508,11 @@ void MainWindow::keyPressEvent(QKeyEvent *e)
     // Ctrl + Q = Exit
     else if (e->modifiers() & Qt::ControlModifier && e->key() == Qt::Key_Q)
     {
-        if (QvMessageBoxAsk(this, tr("Quit Qv2ray"), tr("Are you sure to exit Qv2ray?")) == Yes)
+        if (
+#ifdef Q_OS_MACOS
+            (tunModeAction && ConnectionManager->TunClient().HasSession()) ||
+#endif
+            QvMessageBoxAsk(this, tr("Quit Qv2ray"), tr("Are you sure to exit Qv2ray?")) == Yes)
             Action_Exit();
     }
     // Control + W = Close Window
@@ -521,6 +568,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
 {
     if (GlobalConfig.uiConfig.exitByCloseEvent)
     {
+        event->ignore();
         Action_Exit();
     }
     else
@@ -543,6 +591,10 @@ void MainWindow::on_activatedTray(QSystemTrayIcon::ActivationReason reason)
 
 void MainWindow::Action_Exit()
 {
+#ifdef Q_OS_MACOS
+    if (tunModeAction && !ConfirmTunnelExit())
+        return;
+#endif
     QvWidgetApplication->quit();
 }
 
@@ -575,6 +627,10 @@ void MainWindow::on_clearBypassCNBtn_clicked()
 
 void MainWindow::on_clearlogButton_clicked()
 {
+#ifdef Q_OS_MACOS
+    if (tunLogDocument && masterLogBrowser->document() == tunLogDocument)
+        ConnectionManager->TunClient().ClearLogs();
+#endif
     masterLogBrowser->document()->clear();
 }
 void MainWindow::on_connectionTreeView_customContextMenuRequested(const QPoint &pos)
@@ -587,6 +643,18 @@ void MainWindow::on_connectionTreeView_customContextMenuRequested(const QPoint &
         bool isConnection = GetIndexWidget(item)->IsConnection();
         // Disable connection-specific settings.
         action_RCM_Start->setEnabled(isConnection);
+#ifdef Q_OS_MACOS
+        if (tunModeAction)
+        {
+            const auto &tun = ConnectionManager->TunClient();
+            const bool selectable = isConnection && !tun.IsTransitioning() && !tun.IsRestoring();
+            const auto identifier = GetIndexWidget(item)->Identifier();
+            const bool current = ConnectionManager->IsConnected(identifier);
+            action_RCM_Start->setEnabled(selectable && (!current || (ConnectionManager->TunModeSelected() && !tun.HasSession())));
+            action_RCM_TestLatency->setEnabled(!tun.HasSession() || (current && !tun.CheckingHttps()));
+            action_RCM_TestLatency->setText(tun.HasSession() ? tr("测试隧道 HTTPS 延迟") : tr("Test Latency"));
+        }
+#endif
         action_RCM_SetAutoConnection->setEnabled(isConnection);
         action_RCM_Edit->setEnabled(isConnection);
         action_RCM_EditJson->setEnabled(isConnection);
@@ -690,7 +758,11 @@ void MainWindow::OnDisconnected(const ConnectionGroupPair &id)
     tray_SystemProxyMenu->setEnabled(false);
     lastConnected = id;
     locateBtn->setEnabled(false);
-    if (!GlobalConfig.uiConfig.quietMode)
+    if (!GlobalConfig.uiConfig.quietMode
+#ifdef Q_OS_MACOS
+        && !ConnectionManager->TunClient().HasSession()
+#endif
+    )
     {
         QvWidgetApplication->ShowTrayMessage(tr("Disconnected from: ") + GetDisplayName(id.connectionId));
     }
@@ -700,32 +772,47 @@ void MainWindow::OnDisconnected(const ConnectionGroupPair &id)
     connetionStatusLabel->setText(tr("Not Connected"));
     bool clearProxy = GlobalConfig.inboundConfig.systemProxySettings.setSystemProxy;
 #ifdef Q_OS_MACOS
-    clearProxy = clearProxy && !displayingTunConnection;
+    clearProxy = clearProxy && !displayingTunConnection &&
+                 ConnectionManager->TunClient().GetState() != Qv2ray::platforms::macos::QvTunClient::State::AwaitingHandover;
     displayingTunConnection = false;
 #endif
     if (clearProxy)
-    {
         MWClearSystemProxy();
-    }
+#ifdef Q_OS_MACOS
+    if (tunModeAction)
+        QTimer::singleShot(0, this, &MainWindow::RefreshAioControls);
+#endif
 }
 
 void MainWindow::OnConnected(const ConnectionGroupPair &id)
 {
     Q_UNUSED(id)
     qvAppTrayIcon->setIcon(Q_TRAYICON("tray-connected"));
+#ifdef Q_OS_MACOS
+    tray_action_Start->setEnabled(tunModeAction && ConnectionManager->TunModeSelected());
+#else
     tray_action_Start->setEnabled(false);
+#endif
     tray_action_Stop->setEnabled(true);
     tray_action_Restart->setEnabled(true);
     bool ordinaryConnection = true;
 #ifdef Q_OS_MACOS
-    displayingTunConnection = ConnectionManager->TunClient().HasSession();
+    displayingTunConnection = ConnectionManager->TunClient().GetState() == Qv2ray::platforms::macos::QvTunClient::State::Connected;
     ordinaryConnection = !displayingTunConnection;
 #endif
     tray_BypassCNMenu->setEnabled(ordinaryConnection);
     tray_SystemProxyMenu->setEnabled(ordinaryConnection);
     lastConnected = id;
     locateBtn->setEnabled(true);
-    on_clearlogButton_clicked();
+    if (ordinaryConnection)
+    {
+        vCoreLogDocument->clear();
+        masterLogBrowser->setDocument(vCoreLogDocument);
+    }
+#ifdef Q_OS_MACOS
+    else if (tunLogDocument)
+        ShowTunnelLogs();
+#endif
     auto name = GetDisplayName(id.connectionId);
     if (!GlobalConfig.uiConfig.quietMode)
     {
@@ -738,17 +825,21 @@ void MainWindow::OnConnected(const ConnectionGroupPair &id)
     GlobalConfig.uiConfig.recentConnections.push_front(id);
     ReloadRecentConnectionList();
     //
-    QTimer::singleShot(1000, ConnectionManager, [id]() {
-        // After the kernel initialization is complete, we can test the delay without worry
-        if (GlobalConfig.advancedConfig.testLatencyOnConnected)
-        {
-            ConnectionManager->StartLatencyTest(id.connectionId);
-        }
-    });
+    if (ordinaryConnection)
+    {
+        QTimer::singleShot(1000, ConnectionManager, [id]() {
+            if (GlobalConfig.advancedConfig.testLatencyOnConnected && ConnectionManager->IsConnected(id))
+                ConnectionManager->StartLatencyTest(id.connectionId);
+        });
+    }
     if (ordinaryConnection && GlobalConfig.inboundConfig.systemProxySettings.setSystemProxy)
     {
         MWSetSystemProxy();
     }
+#ifdef Q_OS_MACOS
+    if (tunModeAction)
+        RefreshAioControls();
+#endif
 }
 
 #ifdef Q_OS_MACOS
@@ -759,11 +850,25 @@ void MainWindow::UpdateTunStatus()
     const auto state = tun.GetState();
     tray_action_Tun->setText(tun.HasSession() ? tr("Disable TUN") : tr("Enable TUN"));
     tray_action_Tun->setEnabled(!tun.IsBusy());
+    if (tunModeAction)
+    {
+        RefreshAioControls();
+        if (deferredAutoConnection && state != State::Unavailable)
+        {
+            deferredAutoConnection = false;
+            if (state == State::Disabled)
+                StartAutoConnectionEntry();
+        }
+        return;
+    }
+    tray_action_TunResume->setVisible(state == State::AwaitingHandover);
+    tray_action_TunResume->setEnabled(!tun.IsBusy());
 
     QString text;
     switch (state)
     {
         case State::Enabling: text = tr("TUN: enabling network protection"); break;
+        case State::AwaitingHandover: text = tr("TUN: protected, waiting for proxy handover"); break;
         case State::Connecting: text = tr("TUN: protected, connecting"); break;
         case State::Connected: text = tr("TUN connected"); break;
         case State::Offline: text = tr("TUN: protected, proxy offline"); break;
@@ -787,9 +892,11 @@ void MainWindow::UpdateTunStatus()
     else if (displayingTunStatus)
     {
         displayingTunStatus = false;
-        connetionStatusLabel->setText(tr("Not Connected"));
+        const auto ordinary = KernelInstance->CurrentConnection();
+        const auto status = ordinary.isEmpty() ? tr("Not Connected") : tr("Connected: ") + GetDisplayName(ordinary.connectionId);
+        connetionStatusLabel->setText(status);
         connetionStatusLabel->setToolTip({});
-        qvAppTrayIcon->setToolTip(TRAY_TOOLTIP_PREFIX);
+        qvAppTrayIcon->setToolTip(ordinary.isEmpty() ? TRAY_TOOLTIP_PREFIX : TRAY_TOOLTIP_PREFIX NEWLINE + status);
     }
     if (deferredAutoConnection && state != State::Unavailable)
     {
@@ -846,6 +953,13 @@ void MainWindow::OnStatsAvailable(const ConnectionGroupPair &id, const QMap<Stat
         }
     }
 
+#ifdef Q_OS_MACOS
+    if (tunModeAction && displayingTunConnection)
+    {
+        const auto speed = data.value(CurrentStatAPIType).first;
+        pointData = { { SpeedWidget::INBOUND_UP, speed.first }, { SpeedWidget::INBOUND_DOWN, speed.second } };
+    }
+#endif
     speedChartWidget->AddPointData(pointData);
     //
     const auto upSpeed = data[CurrentStatAPIType].first.first;
@@ -858,6 +972,16 @@ void MainWindow::OnStatsAvailable(const ConnectionGroupPair &id, const QMap<Stat
     netspeedLabel->setText(totalSpeedUp + NEWLINE + totalSpeedDown);
     dataamountLabel->setText(totalDataUp + NEWLINE + totalDataDown);
     //
+#ifdef Q_OS_MACOS
+    if (tunModeAction && displayingTunConnection)
+    {
+        tunSpeed = tr("↑ %1    ↓ %2").arg(totalSpeedUp, totalSpeedDown);
+        tunMetrics->setText(tr("↓ 下载 %1      ↑ 上传 %2      本次累计 %3")
+            .arg(totalSpeedDown, totalSpeedUp, FormatBytes(data[CurrentStatAPIType].second.first + data[CurrentStatAPIType].second.second)));
+        qvAppTrayIcon->setToolTip(tunTitle->text() + NEWLINE + tunSpeed);
+        return;
+    }
+#endif
     qvAppTrayIcon->setToolTip(TRAY_TOOLTIP_PREFIX NEWLINE + tr("Connected: ") + GetDisplayName(id.connectionId) + //
                               NEWLINE "Up: " + totalSpeedUp + " Down: " + totalSpeedDown);
 }
@@ -938,7 +1062,7 @@ void MainWindow::OnLogScrollbarValueChanged(int value)
 
 void MainWindow::on_locateBtn_clicked()
 {
-    auto id = KernelInstance->CurrentConnection();
+    auto id = ConnectionManager->CurrentConnection();
     if (!id.isEmpty())
     {
         const auto index = modelHelper->GetConnectionPairIndex(id);
@@ -998,6 +1122,10 @@ void MainWindow::Action_EditJson()
 void MainWindow::on_chartVisibilityBtn_clicked()
 {
     speedChartHolderWidget->setVisible(!speedChartWidget->isVisible());
+#ifdef Q_OS_MACOS
+    if (tunModeAction)
+        RefreshAioControls();
+#endif
 }
 
 void MainWindow::on_logVisibilityBtn_clicked()
@@ -1179,4 +1307,8 @@ void MainWindow::on_connectionTreeView_clicked(const QModelIndex &index)
     if (widget == nullptr)
         return;
     infoWidget->ShowDetails(widget->Identifier());
+#ifdef Q_OS_MACOS
+    if (tunModeAction)
+        RefreshAioControls();
+#endif
 }

@@ -1153,7 +1153,71 @@ This entry is ignored by V2Ray core when using DoH servers.</source>
       <source>Clear log</source>
       <translation>清除日志</translation>
     </message>
-  </context>
+      <message>
+        <source>Enable TUN</source>
+        <translation>启用 TUN</translation>
+    </message>
+    <message>
+        <source>Disable TUN</source>
+        <translation>禁用 TUN</translation>
+    </message>
+    <message>
+        <source>Resume TUN</source>
+        <translation>恢复 TUN</translation>
+    </message>
+    <message>
+        <source>Select a VMess connection first.</source>
+        <translation>请先选择一条 VMess 连接。</translation>
+    </message>
+    <message>
+        <source>The saved connection is missing. Disable TUN before selecting another connection.</source>
+        <translation>保存的连接已不存在。请先禁用 TUN，再选择另一条连接。</translation>
+    </message>
+    <message>
+        <source>TUN: enabling network protection</source>
+        <translation>TUN：正在启用网络保护</translation>
+    </message>
+    <message>
+        <source>TUN: protected, waiting for proxy handover</source>
+        <translation>TUN：网络已受保护，等待代理交接</translation>
+    </message>
+    <message>
+        <source>TUN: protected, connecting</source>
+        <translation>TUN：网络已受保护，正在连接</translation>
+    </message>
+    <message>
+        <source>TUN connected</source>
+        <translation>TUN 已连接</translation>
+    </message>
+    <message>
+        <source>TUN: protected, proxy offline</source>
+        <translation>TUN：网络已受保护，代理已离线</translation>
+    </message>
+    <message>
+        <source>TUN: restoring networking</source>
+        <translation>TUN：正在恢复网络</translation>
+    </message>
+    <message>
+        <source>TUN: network protection could not be verified</source>
+        <translation>TUN：无法验证网络保护</translation>
+    </message>
+    <message>
+        <source>TUN service unavailable</source>
+        <translation>TUN 服务不可用</translation>
+    </message>
+    <message>
+        <source>Submitting TUN request</source>
+        <translation>正在提交 TUN 请求</translation>
+    </message>
+    <message>
+        <source>Could not configure the system proxy.</source>
+        <translation>无法配置系统代理。</translation>
+    </message>
+    <message>
+        <source>Qv2ray could not verify restoration of its system proxy settings.</source>
+        <translation>Qv2ray 无法验证系统代理已恢复。</translation>
+    </message>
+</context>
   <context>
     <name>OutboundEditor</name>
     <message>

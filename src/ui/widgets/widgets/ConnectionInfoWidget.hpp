@@ -6,6 +6,8 @@
 
 #include <QWidget>
 
+class QCheckBox;
+
 class ConnectionInfoWidget
     : public QWidget
     , private Ui::ConnectionInfoWidget
@@ -16,8 +18,13 @@ class ConnectionInfoWidget
     explicit ConnectionInfoWidget(QWidget *parent = nullptr);
     void ShowDetails(const ConnectionGroupPair &_identifier);
     ~ConnectionInfoWidget();
+#ifdef Q_OS_MACOS
+    void InstallModeSelector(QCheckBox *selector);
+    void SetPrimaryAction(const QString &text, bool stop, bool enabled, bool pending);
+#endif
 
   signals:
+    void PrimaryActionRequested();
     void OnEditRequested(const ConnectionId &id);
     void OnJsonEditRequested(const ConnectionId &id);
 
@@ -43,7 +50,7 @@ class ConnectionInfoWidget
     ConnectionId connectionId = NullConnectionId;
     GroupId groupId = NullGroupId;
     //
-    bool isRealPixmapShown;
+    bool isRealPixmapShown = false;
     QPixmap qrPixmap;
     QPixmap qrPixmapBlured;
 };

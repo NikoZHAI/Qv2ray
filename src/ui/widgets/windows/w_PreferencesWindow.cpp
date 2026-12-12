@@ -190,8 +190,21 @@ PreferencesWindow::PreferencesWindow(QWidget *parent) : QvDialog("PreferenceWind
     //
     // Kernel Settings
     {
-        vCorePathTxt->setText(CurrentConfig.kernelConfig.KernelPath());
-        vCoreAssetsPathTxt->setText(CurrentConfig.kernelConfig.AssetsPath());
+#ifdef Q_OS_MACOS
+        if (IsQvAio())
+        {
+            const auto &kernel = CurrentConfig.kernelConfig;
+            vCorePathTxt->setPlaceholderText(tr("留空使用内置 Xray"));
+            vCoreAssetsPathTxt->setPlaceholderText(tr("留空使用内置规则数据"));
+            vCorePathTxt->setText(kernel.UsesBundledPath(kernel.v2CorePath_macx) ? QString{} : kernel.v2CorePath_macx);
+            vCoreAssetsPathTxt->setText(kernel.UsesBundledPath(kernel.v2AssetsPath_macx) ? QString{} : kernel.v2AssetsPath_macx);
+        }
+        else
+#endif
+        {
+            vCorePathTxt->setText(CurrentConfig.kernelConfig.KernelPath());
+            vCoreAssetsPathTxt->setText(CurrentConfig.kernelConfig.AssetsPath());
+        }
         enableAPI->setChecked(CurrentConfig.kernelConfig.enableAPI);
         statsPortBox->setValue(CurrentConfig.kernelConfig.statsPort);
         //
@@ -466,7 +479,7 @@ void PreferencesWindow::on_logLevelComboBox_currentIndexChanged(int index)
 void PreferencesWindow::on_vCoreAssetsPathTxt_textEdited(const QString &arg1)
 {
     NEEDRESTART
-    CurrentConfig.kernelConfig.AssetsPath(arg1);
+    CurrentConfig.kernelConfig.SetAssetsPath(arg1);
 }
 
 void PreferencesWindow::on_listenIPTxt_textEdited(const QString &arg1)
@@ -548,7 +561,7 @@ void PreferencesWindow::on_selectVCoreBtn_clicked()
 void PreferencesWindow::on_vCorePathTxt_textEdited(const QString &arg1)
 {
     NEEDRESTART
-    CurrentConfig.kernelConfig.KernelPath(arg1);
+    CurrentConfig.kernelConfig.SetKernelPath(arg1);
 }
 
 void PreferencesWindow::on_aboutQt_clicked()
@@ -754,6 +767,13 @@ void PreferencesWindow::on_checkVCoreSettings_clicked()
 {
     auto vcorePath = vCorePathTxt->text();
     auto vAssetsPath = vCoreAssetsPathTxt->text();
+#ifdef Q_OS_MACOS
+    if (IsQvAio())
+    {
+        vcorePath = CurrentConfig.kernelConfig.KernelPath();
+        vAssetsPath = CurrentConfig.kernelConfig.AssetsPath();
+    }
+#endif
 
 #if QV2RAY_FEATURE(kernel_check_filename)
     // prevent some bullshit situations.

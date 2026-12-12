@@ -1,7 +1,10 @@
 #include "QvGeositeReader.hpp"
 
 #ifndef ANDROID
+#pragma push_macro("LOG")
+#undef LOG
 #include "v2ray_geosite.pb.h"
+#pragma pop_macro("LOG")
 #endif
 
 #define QV_MODULE_NAME "GeositeReader"

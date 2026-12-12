@@ -33,7 +33,7 @@
 
 #include <QPainter>
 
-#define VIEWABLE 120
+constexpr int defaultSamples = 120;
 
 // table of supposed nice steps for grid marks to get nice looking quarters of scale
 const static double roundingTable[] = { 1.2, 1.6, 2, 2.4, 2.8, 3.2, 4, 6, 8 };
@@ -55,7 +55,7 @@ void SpeedWidget::AddPointData(QMap<SpeedWidget::GraphType, long> data)
 
     dataCollection.push_back(point);
 
-    while (dataCollection.length() > VIEWABLE)
+    while (dataCollection.length() > (tunnelMode ? 60 : defaultSamples))
     {
         dataCollection.removeFirst();
     }
@@ -105,7 +105,7 @@ struct SplittedValue
         auto size = arg;
         for (int i = 0; i < static_cast<int>(unit); ++i)
         {
-            size *= 1024;
+            size *= 1000;
         }
         return size;
     }
@@ -180,7 +180,13 @@ void SpeedWidget::UpdateSpeedPlotSettings()
     };
 
     m_properties.clear();
-    if (Graph.useOutboundStats)
+    if (tunnelMode)
+    {
+        const bool dark = palette().color(QPalette::Base).lightness() < 128;
+        m_properties[INBOUND_UP] = { tr("上传"), QPen(dark ? QColor("#63cfaa") : QColor("#147855"), 1.6) };
+        m_properties[INBOUND_DOWN] = { tr("下载"), QPen(dark ? QColor("#82baff") : QColor("#2765be"), 1.6) };
+    }
+    else if (Graph.useOutboundStats)
     {
         m_properties[OUTBOUND_PROXY_UP] = { tr("Proxy") + " ↑", getPen(Graph.colorConfig[API_OUTBOUND_PROXY].value1) };
         m_properties[OUTBOUND_PROXY_DOWN] = { tr("Proxy") + " ↓", getPen(Graph.colorConfig[API_OUTBOUND_PROXY].value2) };
@@ -214,7 +220,7 @@ quint64 SpeedWidget::maxYValue()
     quint64 maxYValue = 0;
 
     for (int id = 0; id < NB_GRAPHS; ++id)
-        for (int i = dataCollection.size() - 1, j = 0; (i >= 0) && (j <= VIEWABLE); --i, ++j)
+        for (int i = dataCollection.size() - 1, j = 0; (i >= 0) && (j <= (tunnelMode ? 60 : defaultSamples)); --i, ++j)
             if (dataCollection[i].y[id] > maxYValue)
                 maxYValue = dataCollection[i].y[id];
 
@@ -250,6 +256,11 @@ void SpeedWidget::paintEvent(QPaintEvent *)
     int i = 0;
     for (const auto &label : speedLabels)
     {
+        if (niceScale.arg == 0 && i < 4)
+        {
+            ++i;
+            continue;
+        }
         QRectF labelRect(rect.topLeft() + QPointF(-yAxisWidth, (i++) * 0.25 * rect.height() - fontMetrics.height()),
                          QSizeF(2 * yAxisWidth, fontMetrics.height()));
         painter.drawText(labelRect, label, Qt::AlignRight | Qt::AlignTop);
@@ -281,13 +292,13 @@ void SpeedWidget::paintEvent(QPaintEvent *)
     rect.adjust(3, 0, 0, 0);
     //
     const double yMultiplier = (niceScale.arg == 0.0) ? 0.0 : (static_cast<double>(rect.height()) / niceScale.sizeInBytes());
-    const double xTickSize = static_cast<double>(rect.width()) / VIEWABLE;
+    const double xTickSize = static_cast<double>(rect.width()) / (tunnelMode ? 60 : defaultSamples);
 
     for (const auto &id : m_properties.keys())
     {
         QVector<QPoint> points;
 
-        for (int i = static_cast<int>(dataCollection.size()) - 1, j = 0; (i >= 0) && (j <= VIEWABLE); --i, ++j)
+        for (int i = static_cast<int>(dataCollection.size()) - 1, j = 0; (i >= 0) && (j <= (tunnelMode ? 60 : defaultSamples)); --i, ++j)
         {
             const int newX = rect.right() - j * xTickSize;
             const int newY = rect.bottom() - dataCollection[i].y[id] * yMultiplier;

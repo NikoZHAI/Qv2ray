@@ -1,8 +1,12 @@
 #pragma once
 #include "base/Qv2rayBase.hpp"
+
+#pragma push_macro("LOG")
+#undef LOG
 #include "v2ray_api.grpc.pb.h"
 
 #include <grpc++/grpc++.h>
+#pragma pop_macro("LOG")
 
 // Check 10 times before telling user that API has failed.
 constexpr auto QV2RAY_API_CALL_FAILEDCHECK_THRESHOLD = 30;

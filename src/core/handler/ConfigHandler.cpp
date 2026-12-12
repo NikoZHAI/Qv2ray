@@ -1,6 +1,7 @@
 #include "ConfigHandler.hpp"
 
 #include "components/plugins/QvPluginHost.hpp"
+#include "components/proxy/QvProxyConfigurator.hpp"
 #include "core/connection/Serialization.hpp"
 #include "core/handler/RouteHandler.hpp"
 #include "core/settings/SettingsBackend.hpp"
@@ -36,28 +37,6 @@ namespace Qv2ray::core::handler
             }
         }
         //
-        for (const auto &id : connections.keys())
-        {
-            auto const &connectionObject = connections.value(id);
-            if (connectionObject.__qvConnectionRefCount == 0)
-            {
-                QFile connectionFile(QV2RAY_CONNECTIONS_DIR + id.toString() + QV2RAY_CONFIG_FILE_EXTENSION);
-                if (connectionFile.exists())
-                {
-                    if (!connectionFile.remove())
-                        LOG("Failed to remove connection config file");
-                }
-                connections.remove(id);
-                LOG("Dropped connection id: " + id.toString() + " since it's not in a group");
-            }
-            else
-            {
-                const auto connectionFilePath = QV2RAY_CONNECTIONS_DIR + id.toString() + QV2RAY_CONFIG_FILE_EXTENSION;
-                connectionRootCache[id] = CONFIGROOT(JsonFromString(StringFromFile(connectionFilePath)));
-                DEBUG("Loaded connection id: " + id.toString() + " into cache.");
-            }
-        }
-
         // Force default group name.
         if (!groups.contains(DefaultGroupId))
         {
@@ -66,6 +45,33 @@ namespace Qv2ray::core::handler
             groups[DefaultGroupId].isSubscription = false;
         }
         //
+        // Older batch imports could leave complete profiles without either
+        // index after a restart. Reattach those files without rewriting them.
+        bool recovered = false;
+        const QDir folder(QV2RAY_CONNECTIONS_DIR);
+        const QString suffix = QV2RAY_CONFIG_FILE_EXTENSION;
+        for (const auto &file : folder.entryList({ "*" + suffix }, QDir::Files | QDir::NoSymLinks))
+        {
+            const ConnectionId id(file.left(file.size() - suffix.size()));
+            auto root = JsonFromString(StringFromFile(folder.filePath(file)));
+            if (root.isEmpty())
+                continue;
+            connectionRootCache[id] = CONFIGROOT(root);
+            if (connections[id].displayName.isEmpty() && !connectionJson.contains(id.toString()))
+            {
+                connections[id].displayName = tr("Recovered connection %1").arg(id.toString());
+                recovered = true;
+            }
+            if (connections[id].__qvConnectionRefCount == 0)
+            {
+                groups[DefaultGroupId].connections.append(id);
+                connections[id].__qvConnectionRefCount++;
+                recovered = true;
+            }
+        }
+        if (recovered)
+            SaveConnectionConfig();
+
         kernelHandler = new KernelInstanceHandler(this);
         connect(kernelHandler, &KernelInstanceHandler::OnCrashed, this, &QvConfigHandler::p_OnKernelCrashed);
         connect(kernelHandler, &KernelInstanceHandler::OnStatsDataAvailable, this, &QvConfigHandler::p_OnStatsDataArrived);
@@ -74,28 +80,45 @@ namespace Qv2ray::core::handler
         connect(kernelHandler, &KernelInstanceHandler::OnDisconnected, this, &QvConfigHandler::OnDisconnected);
 #ifdef Q_OS_MACOS
         tunClient = new platforms::macos::QvTunClient(this);
-        connect(tunClient, &platforms::macos::QvTunClient::RequestFailed, this, [](const QString &message) {
-            QvMessageBoxWarn(nullptr, QObject::tr("TUN operation failed"), message);
+        using Client = platforms::macos::QvTunClient;
+        connect(tunClient, &Client::RequestFailed, this, [](const QString &message) {
+            if (!IsQvAio())
+                QvMessageBoxWarn(nullptr, tr("TUN operation failed"), message);
+        });
+        connect(tunClient, &Client::TrafficUpdated, this, [this](quint64 up, quint64 down, quint64 sent, quint64 received) {
+            if (!IsValidId(tunConnected))
+                return;
+            const QvStatsSpeedData sample{ { static_cast<qvspeed>(up), static_cast<qvspeed>(down) }, { sent, received } };
+            emit OnStatsAvailable(tunConnected, { { CurrentStatAPIType, sample } });
+        });
+        connect(tunClient, &Client::HttpsStarted, this, &QvConfigHandler::OnLatencyTestStarted);
+        connect(tunClient, &Client::HttpsFinished, this, [this](const ConnectionId &id, int millis) {
+            if (IsValidId(id) && id == tunConnected.connectionId)
+            {
+                connections[id].latency = millis < 0 ? LATENCY_TEST_VALUE_ERROR : millis;
+                emit OnLatencyTestFinished(id, connections[id].latency);
+            }
         });
         connect(tunClient, &platforms::macos::QvTunClient::StatusChanged, this, [this] {
-            if (tunClient->GetState() != platforms::macos::QvTunClient::State::Unavailable &&
-                tunClient->HasSession() && !kernelHandler->CurrentConnection().isEmpty())
-            {
-                emit OnTunTakingOver();
-                StopLocalConnection();
-            }
             const auto previous = tunConnected;
             tunConnected = tunClient->GetState() == platforms::macos::QvTunClient::State::Connected ? tunClient->Selection() : ConnectionGroupPair{};
-            if (previous != tunConnected)
+            const bool newSession = lastTunSession != tunClient->SessionId();
+            lastTunSession = tunClient->SessionId();
+            if (previous != tunConnected || newSession)
             {
                 if (IsValidId(previous))
+                {
+                    emit OnLatencyTestFinished(previous.connectionId, GetConnectionLatency(previous.connectionId));
                     emit OnDisconnected(previous);
+                }
                 if (IsValidId(tunConnected))
                 {
                     GlobalConfig.lastConnectedId = tunConnected;
                     emit OnConnected(tunConnected);
                 }
             }
+            if (!tunClient->IsBusy() && !tunClient->CheckingHttps() && tunClient->HttpsDetail().isEmpty() && IsValidId(tunConnected))
+                QTimer::singleShot(0, this, &QvConfigHandler::CheckTunnelLatency);
             emit OnTunStatusChanged();
         });
 #endif
@@ -116,14 +139,16 @@ namespace Qv2ray::core::handler
         {
             connectionsObject[key.toString()] = connections[key].toJson();
         }
-        StringToFile(JsonToString(connectionsObject), QV2RAY_CONFIG_DIR + "connections.json");
+
         //
         QJsonObject groupObject;
         for (const auto &key : groups.keys())
         {
             groupObject[key.toString()] = groups[key].toJson();
         }
-        StringToFile(JsonToString(groupObject), QV2RAY_CONFIG_DIR + "groups.json");
+        if (!StringToFile(JsonToString(connectionsObject), QV2RAY_CONFIG_DIR + "connections.json") ||
+            !StringToFile(JsonToString(groupObject), QV2RAY_CONFIG_DIR + "groups.json"))
+            QvMessageBoxWarn(nullptr, tr("Cannot save connections"), tr("Could not write the connection index in %1.").arg(QV2RAY_CONFIG_DIR));
     }
 
     void QvConfigHandler::timerEvent(QTimerEvent *event)
@@ -138,7 +163,7 @@ namespace Qv2ray::core::handler
         }
         else if (event->timerId() == pingConnectionTimerId)
         {
-            auto id = kernelHandler->CurrentConnection();
+            auto id = CurrentConnection();
             if (!id.isEmpty() && GlobalConfig.advancedConfig.testLatencyPeriodically)
             {
                 StartLatencyTest(id.connectionId, GlobalConfig.networkConfig.latencyTestingMethod);
@@ -148,6 +173,13 @@ namespace Qv2ray::core::handler
 
     void QvConfigHandler::StartLatencyTest()
     {
+#ifdef Q_OS_MACOS
+        if (tunClient->HasSession())
+        {
+            CheckTunnelLatency();
+            return;
+        }
+#endif
         for (const auto &connection : connections.keys())
         {
             emit OnLatencyTestStarted(connection);
@@ -157,6 +189,14 @@ namespace Qv2ray::core::handler
 
     void QvConfigHandler::StartLatencyTest(const GroupId &id)
     {
+#ifdef Q_OS_MACOS
+        if (tunClient->HasSession())
+        {
+            if (id == tunConnected.groupId)
+                CheckTunnelLatency();
+            return;
+        }
+#endif
         for (const auto &connection : groups[id].connections)
         {
             emit OnLatencyTestStarted(connection);
@@ -166,6 +206,14 @@ namespace Qv2ray::core::handler
 
     void QvConfigHandler::StartLatencyTest(const ConnectionId &id, Qv2rayLatencyTestingMethod method)
     {
+#ifdef Q_OS_MACOS
+        if (tunClient->HasSession())
+        {
+            if (id == tunConnected.connectionId)
+                CheckTunnelLatency();
+            return;
+        }
+#endif
         emit OnLatencyTestStarted(id);
         pingHelper->TestLatency(id, method);
     }
@@ -260,6 +308,7 @@ namespace Qv2ray::core::handler
             }
             connections.remove(id);
         }
+        SaveConnectionConfig();
         return true;
     }
 
@@ -275,6 +324,7 @@ namespace Qv2ray::core::handler
         connections[id].__qvConnectionRefCount++;
         PluginHost->SendEvent({ Events::ConnectionEntry::LinkedWithGroup, connections[id].displayName, "" });
         emit OnConnectionLinkedWithGroup({ id, newGroupId });
+        SaveConnectionConfig();
         return true;
     }
 
@@ -307,7 +357,7 @@ namespace Qv2ray::core::handler
 
         emit OnConnectionRemovedFromGroup({ id, sourceGid });
         emit OnConnectionLinkedWithGroup({ id, targetGid });
-
+        SaveConnectionConfig();
         return true;
     }
 
@@ -342,8 +392,22 @@ namespace Qv2ray::core::handler
             QvMessageBoxWarn(nullptr, tr("TUN status unavailable"), tr("Wait for the macOS TUN service to report its status before connecting."));
             return false;
         }
-        if (tunClient->HasSession() || tunClient->IsBusy())
+        if (tunClient->IsTransitioning() || tunClient->IsRestoring())
+            return false;
+        if (tunModeSelected || tunClient->HasSession())
+        {
+            if (tunConnected == identifier)
+                return true;
+            if (tunClient->GetState() == platforms::macos::QvTunClient::State::Offline && identifier == tunClient->Selection())
+                return tunClient->Retry();
             return EnableTun(identifier);
+        }
+        if (QCoreApplication::applicationName() == "qv2ray-aio" && kernelHandler->CurrentConnection().isEmpty() &&
+            GlobalConfig.inboundConfig.systemProxySettings.setSystemProxy && !components::proxy::RestoreMacSystemProxy(true).isEmpty())
+        {
+            QvMessageBoxWarn(nullptr, tr("Qv2ray AIO"), tr("系统代理仍由其他应用接管或无法核验。请关闭它后重新连接。"));
+            return false;
+        }
 #endif
         connections[identifier.connectionId].lastConnected = system_clock::to_time_t(system_clock::now());
         //
@@ -363,14 +427,20 @@ namespace Qv2ray::core::handler
 
     void QvConfigHandler::RestartConnection()
     {
-        StopLocalConnection();
 #ifdef Q_OS_MACOS
-        if (tunClient->HasSession() && IsValidId(tunClient->Selection()))
+        if (tunClient->HasSession() || tunClient->IsBusy())
         {
-            EnableTun(tunClient->Selection());
+            if (!tunClient->IsBusy() && IsValidId(tunClient->Selection()))
+                EnableTun(tunClient->Selection());
+            return;
+        }
+        if (tunModeSelected)
+        {
+            StartConnection(GlobalConfig.lastConnectedId);
             return;
         }
 #endif
+        StopLocalConnection();
         StartConnection(GlobalConfig.lastConnectedId);
     }
 
@@ -392,12 +462,68 @@ namespace Qv2ray::core::handler
     }
 
 #ifdef Q_OS_MACOS
+    void QvConfigHandler::CheckTunnelLatency()
+    {
+        if (!IsValidId(tunConnected))
+            return;
+        QUrl url(GlobalConfig.networkConfig.latencyRealPingTestURL);
+        if (!url.isValid() || url.host().isEmpty() || url.scheme() != "https" || !url.userInfo().isEmpty())
+            url = QUrl("https://example.com/");
+        tunClient->CheckHttps(url);
+    }
+
+    void QvConfigHandler::SetTunModeSelected(bool selected)
+    {
+        if (tunClient->HasSession() || tunClient->IsTransitioning() || selected == tunModeSelected)
+            return;
+        tunModeSelected = selected;
+        emit OnTunStatusChanged();
+    }
+
+    platforms::macos::ConnectionState QvConfigHandler::ConnectionState() const
+    {
+        return { tunClient->GetState(), kernelHandler->CurrentConnection(), tunClient->Selection(),
+                 tunModeSelected, tunClient->HasSession(), tunClient->IsBusy(), tunClient->IsRestoring(),
+                 tunClient->GetState() == platforms::macos::QvTunClient::State::Disabled && tunClient->Message().isEmpty() };
+    }
+
+    void QvConfigHandler::TriggerConnectionAction(const ConnectionGroupPair &target)
+    {
+        using Action = platforms::macos::ConnectionAction;
+        switch (ConnectionState().action(target))
+        {
+            case Action::SwitchNode:
+            case Action::Connect:
+            case Action::SwitchToTun: StartConnection(target); break;
+            case Action::Disconnect:
+            case Action::Release: StopConnection(); break;
+            case Action::Retry: tunClient->Retry(); break;
+            case Action::Refresh: tunClient->Refresh(); break;
+            case Action::Resume:
+                if (IsValidId(tunClient->Selection()))
+                    EnableTun(tunClient->Selection());
+                else
+                    emit tunClient->RequestFailed(tr("原节点已被移除，请先解除网络保护。"));
+                break;
+            case Action::Unavailable:
+            case Action::Busy: break;
+        }
+    }
+
     bool QvConfigHandler::EnableTun(const ConnectionGroupPair &identifier)
     {
         CheckValidId(identifier, false);
+        if (!tunClient->HasSession() && IsQvAio() && components::proxy::HasOtherMacSystemProxy())
+        {
+            emit tunClient->RequestFailed(tr("其他应用正在使用系统代理。请关闭该代理后重试 TUN。"));
+            return false;
+        }
         return tunClient->Enable(identifier, GetConnectionRoot(identifier.connectionId), [this] {
-            emit OnTunTakingOver();
+            const auto error = components::proxy::RestoreMacSystemProxy(true);
+            if (!error.isEmpty())
+                return error;
             StopLocalConnection();
+            return kernelHandler->OrdinaryCoreStopped() ? QString{} : tr("普通代理核心尚未退出。");
         });
     }
 #endif
@@ -426,6 +552,11 @@ namespace Qv2ray::core::handler
     void QvConfigHandler::p_OnLatencyDataArrived(const ConnectionId &id, const LatencyTestResult &result)
     {
         CheckValidId(id, nothing);
+#ifdef Q_OS_MACOS
+        // A queued direct TCP ping must not overwrite the tunnel HTTPS result.
+        if (tunClient->HasSession() && id == tunConnected.connectionId)
+            return;
+#endif
         connections[id].latency = result.avg;
         emit OnLatencyTestFinished(id, result.avg);
     }
@@ -436,7 +567,11 @@ namespace Qv2ray::core::handler
         //
         auto path = QV2RAY_CONNECTIONS_DIR + id.toString() + QV2RAY_CONFIG_FILE_EXTENSION;
         auto content = JsonToString(root);
-        bool result = StringToFile(content, path);
+        if (!StringToFile(content, path))
+        {
+            QvMessageBoxWarn(nullptr, tr("Cannot save connection"), tr("Could not write %1.").arg(path));
+            return false;
+        }
         //
         connectionRootCache[id] = root;
         //
@@ -446,7 +581,7 @@ namespace Qv2ray::core::handler
         {
             RestartConnection();
         }
-        return result;
+        return true;
     }
 
     const GroupId QvConfigHandler::CreateGroup(const QString &displayName, bool isSubscription)
@@ -775,11 +910,16 @@ namespace Qv2ray::core::handler
 
         // Update the time
         groups[id].lastUpdatedDate = system_clock::to_time_t(system_clock::now());
+        SaveConnectionConfig();
         return hasErrorOccured;
     }
 
     void QvConfigHandler::p_OnStatsDataArrived(const ConnectionGroupPair &id, const QMap<StatisticsType, QvStatsSpeed> &data)
     {
+#ifdef Q_OS_MACOS
+        if (tunClient->HasSession())
+            return;
+#endif
         if (id.isEmpty())
             return;
 
@@ -811,7 +951,11 @@ namespace Qv2ray::core::handler
         connections[newId].__qvConnectionRefCount = 1;
         emit OnConnectionCreated({ newId, groupId }, displayName);
         PluginHost->SendEvent({ Events::ConnectionEntry::Created, displayName, "" });
-        UpdateConnection(newId, root);
+        if (!UpdateConnection(newId, root))
+        {
+            RemoveConnectionFromGroup(newId, groupId);
+            return {};
+        }
         if (!skipSaveConfig)
         {
             SaveConnectionConfig();

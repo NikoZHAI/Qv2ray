@@ -23,27 +23,32 @@ type FilterController interface {
 
 type DarwinPlatform struct {
 	filter      FilterController
+	journal     *Journal
 	xray        *Xray
 	resolverUID uint32
 	resolverGID uint32
 	routes      []netip.Prefix
 	probeHost   string
 	onExit      func(uint64)
+	progress    func(string)
+	report      func(string, string)
 
-	device     *os.File
-	deviceName string
-	child      *XrayProcess
-	resolver   *ResolverLease
-	nextNode   int
-	lastHost   string
-	lastAddrs  []netip.Addr
+	device       *os.File
+	deviceName   string
+	nodeAddress  netip.Addr
+	physicalName string
+	child        *XrayProcess
+	resolver     *ResolverLease
+	nextNode     int
+	lastHost     string
+	lastAddrs    []netip.Addr
 }
 
-// Watch only the supplied prefixes in the limited-route VM stage. The full
+// Capture only the supplied prefixes in the limited-route test stage. The full
 // configuration uses split default routes by leaving capturePrefixes empty.
-func NewDarwinPlatform(filter FilterController, xray *Xray, resolverUID, resolverGID uint32,
+func NewDarwinPlatform(filter FilterController, journal *Journal, xray *Xray, resolverUID, resolverGID uint32,
 	capturePrefixes []netip.Prefix, probeHost string, onExit func(uint64)) (*DarwinPlatform, error) {
-	if filter == nil || resolverUID < 100 || resolverGID == 0 ||
+	if filter == nil || journal == nil || resolverUID < 100 || resolverGID == 0 ||
 		(xray != nil && resolverUID == xray.identity.Uid) || !validHost(probeHost) || onExit == nil {
 		return nil, errors.New("TUN requires a filter, two dedicated service users and a DNS probe hostname")
 	}
@@ -54,9 +59,20 @@ func NewDarwinPlatform(filter FilterController, xray *Xray, resolverUID, resolve
 		capturePrefixes = publicRoutes
 	}
 	return &DarwinPlatform{
-		filter: filter, xray: xray, resolverUID: resolverUID, resolverGID: resolverGID,
+		filter: filter, journal: journal, xray: xray, resolverUID: resolverUID, resolverGID: resolverGID,
 		routes: slices.Clone(capturePrefixes), probeHost: probeHost, onExit: onExit,
 	}, nil
+}
+
+// Report only fixed descriptions, never raw network commands or profiles.
+func (p *DarwinPlatform) SetReporter(progress func(string), report func(string, string)) {
+	p.progress, p.report = progress, report
+}
+
+func (p *DarwinPlatform) stage(name string) {
+	if p.progress != nil {
+		p.progress(name)
+	}
 }
 
 func physicalFilter(network PhysicalNetwork) (FilterConfig, error) {
@@ -69,7 +85,7 @@ func physicalFilter(network PhysicalNetwork) (FilterConfig, error) {
 // the Xray test command constructs its handlers without starting them.
 func (p *DarwinPlatform) Preflight(ctx context.Context, node Node) error {
 	if p.xray == nil {
-		return errors.New("the installed TUN Xray core is unavailable or has an unsupported version")
+		return errors.New("TUN 所需的 Xray 不可用或版本不匹配，请运行 AIO 维护工具")
 	}
 	network, err := DiscoverPhysicalNetwork()
 	if err != nil {
@@ -120,7 +136,10 @@ func (p *DarwinPlatform) CheckTunnel(ctx context.Context) error {
 		return errors.New("the Xray process has exited")
 	default:
 	}
-	if err := checkUTunRoutes(ctx, p.deviceName, p.resolver.address, p.routes); err != nil {
+	if err := checkUTunRoutes(ctx, p.deviceName, p.resolver.address, p.routes, p.nodeAddress); err != nil {
+		return err
+	}
+	if err := p.checkNodeRoute(ctx); err != nil {
 		return err
 	}
 	output, err := macCommand(ctx, "/usr/sbin/scutil", "--dns")
@@ -133,33 +152,43 @@ func (p *DarwinPlatform) CheckTunnel(ctx context.Context) error {
 	return nil
 }
 
+func (p *DarwinPlatform) checkNodeRoute(ctx context.Context) error {
+	iface, err := routeInterface(ctx, p.nodeAddress)
+	if err != nil || iface != p.physicalName {
+		return errors.New("VMess server route does not use the selected physical interface")
+	}
+	return nil
+}
+
 // Start is serialized by Session and runs only with the guard installed.
 // On failure Session calls Stop with a separate, bounded cleanup context.
 func (p *DarwinPlatform) Start(ctx context.Context, node Node, generation uint64) error {
 	if p.xray == nil {
-		return errors.New("the installed TUN Xray core is unavailable or has an unsupported version")
+		return errors.New("TUN 所需的 Xray 不可用或版本不匹配，请运行 AIO 维护工具")
 	}
 	if p.device != nil || p.deviceName != "" || p.child != nil || p.resolver != nil {
 		return errors.New("a previous TUN device still needs cleanup")
 	}
+	p.stage("识别物理网络")
 	network, err := DiscoverPhysicalNetwork()
 	if err != nil {
-		return err
+		return &tunnelStartError{"识别物理网络", err}
 	}
 	rules, err := physicalFilter(network)
 	if err != nil {
-		return err
+		return &tunnelStartError{"生成网络保护规则", err}
 	}
 	if _, err := netip.ParseAddr(node.Host()); err != nil {
 		endpoint := BootstrapEndpoint(network, p.resolverUID)
 		rules.Resolver = &endpoint
 		if err := p.filter.Apply(ctx, rules); err != nil {
-			return err
+			return &tunnelStartError{"安装引导解析规则", err}
 		}
 	}
+	p.stage("解析所选节点")
 	addresses, err := ResolveNode(ctx, network, node.Host(), p.resolverUID, p.resolverGID)
 	if err != nil {
-		return err
+		return &tunnelStartError{"解析所选节点", err}
 	}
 	if node.Host() != p.lastHost || !slices.Equal(addresses, p.lastAddrs) {
 		p.nextNode = 0
@@ -170,14 +199,18 @@ func (p *DarwinPlatform) Start(ctx context.Context, node Node, generation uint64
 
 	tunnel, err := ChooseTunnelAddresses()
 	if err != nil {
-		return err
+		return &tunnelStartError{"分配隧道地址", err}
 	}
+	p.stage("创建 utun 接口")
 	name, device, err := OpenUTun()
 	if err != nil {
-		return err
+		return &tunnelStartError{"创建 utun 接口", err}
 	}
 	p.device = device
 	p.deviceName = name
+	if err := p.journal.recordTunnelResources(name, tunnel.Peer); err != nil {
+		return &tunnelStartError{"记录隧道资源", err}
+	}
 	// The VMess server's egress can have a different address family from
 	// this Mac's network. Let Xray use either DNS upstream through the proxy.
 	configuration, err := node.XrayConfig(TunnelConfig{
@@ -185,36 +218,58 @@ func (p *DarwinPlatform) Start(ctx context.Context, node Node, generation uint64
 		DNSAddress: tunnel.Peer, DNSUpstreams: publicDNSUpstreams,
 	})
 	if err != nil {
-		return err
+		return &tunnelStartError{"生成 Xray 配置", err}
 	}
+	p.stage("校验 Xray 配置")
 	if err := p.xray.Validate(ctx, configuration); err != nil {
-		return err
+		return &tunnelStartError{"校验 Xray 配置", err}
 	}
+	p.stage("安装节点出口规则")
 	rules.Resolver = nil
 	rules.TunnelInterface = name
 	rules.Node = &Endpoint{Address: netip.AddrPortFrom(nodeIP, node.Port()), UID: p.xray.identity.Uid}
 	if err := p.filter.Apply(ctx, rules); err != nil {
-		return err
+		return &tunnelStartError{"安装节点出口规则", err}
 	}
-	if err := ConfigureUTun(ctx, name, tunnel, p.routes); err != nil {
-		return err
+	p.stage("配置双栈路由")
+	p.nodeAddress, p.physicalName = nodeIP, network.Name
+	if err := configureUTun(ctx, name, tunnel, p.routes, nodeIP, network.LAN...); err != nil {
+		return &tunnelStartError{"配置双栈路由", err}
 	}
-	p.child, err = p.xray.Start(configuration, device, func() { p.onExit(generation) })
+	if err := p.checkNodeRoute(ctx); err != nil {
+		return &tunnelStartError{"核验节点物理出口", err}
+	}
+	p.stage("启动 Xray")
+	p.child, err = p.xray.Start(configuration, device, func() { p.onExit(generation) }, p.report)
 	if err != nil {
-		return err
+		return &tunnelStartError{"启动 Xray", err}
 	}
+	p.stage("注册系统 DNS")
 	p.resolver, err = InstallResolver(tunnel.Peer)
 	if err != nil {
-		return err
+		return &tunnelStartError{"注册系统 DNS", err}
 	}
+	p.stage("校验隧道 DNS")
 	probe, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	if err := p.resolver.Verify(probe, p.probeHost); err != nil {
-		return err
+		select {
+		case <-p.child.Done():
+			return &tunnelStartError{"Xray 在 DNS 检查期间退出", err}
+		default:
+		}
+		switch {
+		case errors.Is(err, errResolverNotPrimary):
+			return &tunnelStartError{"系统未选用隧道 DNS", err}
+		case errors.Is(err, errResolverNoAnswer):
+			return &tunnelStartError{"隧道 DNS 未返回有效应答", err}
+		default:
+			return &tunnelStartError{"校验系统 DNS", err}
+		}
 	}
 	select {
 	case <-p.child.Done():
-		return errors.New("Xray exited during tunnel setup")
+		return &tunnelStartError{"Xray 在启动期间退出", errors.New("Xray exited during tunnel setup")}
 	default:
 		return nil
 	}
@@ -257,7 +312,12 @@ func (p *DarwinPlatform) Stop(ctx context.Context) error {
 		}
 		p.deviceName = ""
 	}
-	return cleanupError
+	if cleanupError != nil {
+		return cleanupError
+	}
+	verify, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return p.journal.VerifyTunnelCleanup(verify)
 }
 
 func (p *DarwinPlatform) Release(ctx context.Context) error { return p.filter.Release(ctx) }
@@ -267,8 +327,8 @@ func (p *DarwinPlatform) Release(ctx context.Context) error { return p.filter.Re
 // which can happen after sleep.
 func MonitorNetwork(ctx context.Context, session *Session, onError func(error)) {
 	const interval = 5 * time.Second
-	timer := time.NewTicker(interval)
-	defer timer.Stop()
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
 	previous, _ := DiscoverPhysicalNetwork()
 	previousControls, _ := networkControlInterfaces()
 	last := time.Now().Round(0)
@@ -276,15 +336,20 @@ func MonitorNetwork(ctx context.Context, session *Session, onError func(error)) 
 		select {
 		case <-ctx.Done():
 			return
-		case <-timer.C:
+		case <-ticker.C:
+			session.sampleTraffic()
 			now := time.Now().Round(0)
+			state := session.Status()
+			due := state.RetryAt > 0 && now.UnixMilli() >= state.RetryAt
+			if !due && !now.Before(last) && now.Sub(last) < interval {
+				continue
+			}
 			current, _ := DiscoverPhysicalNetwork()
 			controls, _ := networkControlInterfaces()
 			changed := now.Sub(last) > 2*interval || now.Before(last) ||
 				!reflect.DeepEqual(previous, current) || !slices.Equal(previousControls, controls)
-			previous = current
-			previousControls = controls
-			if session.Status().State != Disabled {
+			previous, previousControls = current, controls
+			if state.State != Disabled {
 				reconcile, cancel := context.WithTimeout(ctx, 25*time.Second)
 				err := session.Reconcile(reconcile, changed)
 				cancel()
@@ -293,7 +358,6 @@ func MonitorNetwork(ctx context.Context, session *Session, onError func(error)) 
 				}
 			}
 			last = time.Now().Round(0)
-			timer.Reset(interval)
 		}
 	}
 }

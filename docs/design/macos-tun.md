@@ -1,6 +1,6 @@
 # Qv2ray 的 macOS TUN 模式设计草案
 
-首版面向 Apple Silicon、macOS 26.2 的本机日用场景，使用 Xray-core v26.11.9 连接现有 VMess AEAD 节点。开启 TUN 时，公网流量经过代理，物理接口直连子网上的局域网流量可以直连。验证在独立的 macOS 环境进行。
+首版面向 Apple Silicon、macOS 26.2 的本机日用场景，使用 Xray-core v26.11.9 连接现有 VMess AEAD 节点。开启 TUN 时，公网流量经过代理，物理接口直连子网上的局域网流量可以直连。先在独立环境验证，再进入本机维护窗口验收。
 
 ## 用户操作与兼容性
 
@@ -24,7 +24,7 @@
 ## 路由与 DNS
 
 1. 启动前记录物理出口、网络服务标识和已有路由。选择可用的 utun 名和与当前网络无冲突的隧道地址。首轮实机试验只接管测试目标的 IPv4 和 IPv6 前缀，验证后再测试双栈默认路由。
-2. 在路由切换前确定物理接口。将节点解析为拨号 IP 后保留 TLS serverName、WebSocket Host 和路径、gRPC authority 及服务名。验证时应覆盖拨号域名与 SNI 不同的配置。缓存失效时仅允许具备独立套接字身份的后台解析器查询当前节点域名，PF 例外限定解析器端点和节点端点。发现其他 VPN 与当前路由冲突时，给出具体冲突并保留已有保护。
+2. 在路由切换前确定物理接口。将拨号 IP 从 utun 接管的路由前缀中排除。启动 Xray 前和运行时均核对该 IP 仍使用选定的物理接口，公网节点的物理放行仍限于核心 UID 与节点端口。将节点解析为拨号 IP 后保留 TLS serverName、WebSocket Host 和路径、gRPC authority 及服务名。验证时应覆盖拨号域名与 SNI 不同的配置。缓存失效时仅允许具备独立套接字身份的后台解析器查询当前节点域名，PF 例外限定解析器端点和节点端点。发现其他 VPN 与当前路由冲突时，给出具体冲突并保留已有保护。
 3. macOS 需要客户端配置系统 DNS。原型在隧道内指定专用解析地址，将发往该地址的 TCP/UDP 53 请求送给 Xray DNS 出站。DNS 上游及其引导解析独立于系统解析器。已有分域解析配置保留，物理出口的普通外部 DNS 仍受 PF 约束。主接口的本地 mDNS 组播可用于局域网发现。
 4. 通过 SystemConfiguration 的独立临时条目指定会话解析器。只有当系统将其列为首选，且通过隧道对该解析器的查询获得回应后，才确认 DNS 已就绪。隔离验收还要从应用侧验证默认系统查询的实际出口、策略冲突和崩溃后的清理。应用自带的加密 DNS 作为普通网络连接经过代理。
 5. 节点域名引导查询当前使用 Cloudflare 的 DoH 端点。独立服务 UID 只获得该端点的 TCP 443 例外，并只查询当前节点的 A/AAAA。隧道就绪前移除此例外。隧道内的 A/AAAA 使用 Cloudflare 的 IPv4 和 IPv6 上游，HTTPS、SVCB、TXT 等其他查询保留原报文并发送到首选上游。两类查询都通过 VMess 节点转发。[DoH 接口](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/) · [Xray DNS 出站](https://xtls.github.io/en/config/outbounds/dns.html)
@@ -162,3 +162,91 @@ sudo python3 tools/macos_tun_service.py recover --isolated-macos-vm --anchor-onl
 普通代理交接验收同时打开 Qv2ray 的自动连接和自动设置系统代理。TUN 在线后终止辅助服务，在套接字不可用且保护标记仍存在时重启 GUI，确认普通代理没有接管。服务再次确认 TUN 在线后，检查上一条普通代理及其本次设置的系统代理已退出。执行控制台解除后，确认旧套接字与标记均清除，普通模式可重新启用。
 
 附加恢复场景先停止 VM 中的 LaunchDaemon，保留该开机的 `pf.json`。对节点意图文件分别测试缺失和损坏，再重新启动服务。确认状态为 `protection-unverified`，界面仍可请求关闭。另测核心文件不可用时，控制通道仍能处理关闭。用退出码、PF 规则和令牌读回确认只解除了本次会话的保护。
+
+## Apple Silicon 本机维护窗口
+
+安装前在本机控制台退出其他代理和 VPN，保存当前工作，准备可恢复的管理员终端和受控的双栈公网对端。先用合成 VMess 节点验证，再选择自己的现有 VMess AEAD 节点。真实节点的服务端配置沿用现有设置。若从旧版 Qv2ray 留下系统代理，请先在 macOS 网络设置中确认并关闭。新版只恢复它自己记录的系统代理设置。
+
+将 `tun_build` 指向包含本轮 `qv2ray-tund` 和 Apple Silicon 版 Xray 26.11.9 的目录。先执行只读检查，核对 PF 解析结果、产物架构和服务账户。初次在实机安装可省略两个服务账户参数，安装器会准备独立的隐藏账户和主组。也可用 `--core-user` 与 `--resolver-user` 共同指定已验证的专用账户。
+
+```sh
+python3 -B tools/macos_tun_service.py plan --host-maintenance \
+  --daemon "$tun_build/qv2ray-tund" --xray "$tun_build/xray" --owner "$(id -un)"
+```
+
+合成节点阶段用受控对端的 IPv4 /32 和 IPv6 /128 作为 `capture_prefixes`。该参数限制加入 TUN 的公网路由，PF 仍阻断其他公网直连。准备好本机控制台后执行安装。脚本备份原始 PF 文件并暂存 Qv2ray 的 PF 入口与 LaunchDaemon。安装命令结束后手动重启一次，从控制台读回 PF 根规则、服务注册和协议状态。首次启动应返回 `disabled`。
+
+```sh
+sudo python3 -B tools/macos_tun_service.py install --host-maintenance \
+  --daemon "$tun_build/qv2ray-tund" --xray "$tun_build/xray" --owner "$(id -un)" \
+  --capture-prefixes "$capture_prefixes"
+
+# 重启后从本机控制台执行
+sudo python3 -B tools/macos_tun_service.py verify --host-maintenance
+```
+
+用本次相同版本的 GUI 和辅助服务。托盘的「启用 TUN」为同一操作读回 PF，随后恢复 Qv2ray 写入的 HTTP、HTTPS 和 SOCKS 字段，确认当前系统代理已清理，再停止普通核心并确认交接。后台在收到同一选择及操作 ID 后启动 TUN。交接中断时，重新打开 GUI 后可以用「恢复 TUN」或「禁用 TUN」。系统代理清理失败时也可以从这里重试。重启辅助服务会继续本次开机的保护。重启 Mac 后 TUN 保持关闭。
+
+### 取证与通过标准
+
+在有授权的双栈公网对端运行回显程序。在 Mac 上将 `peer_v4`、`peer_v6`、`echo_port` 和 `wan_if` 设置为实际地址、端口和物理出口网卡。DNS 测试用自己控制的通配符域及已知 A 或 AAAA 记录，保留权威 DNS 日志。任选一个可解析的测试名作为安装时的 `--probe-host`，并确认测试节点出口可访问它。
+
+```sh
+# 在受控公网对端执行
+python3 -B tools/macos_tun_regression.py peer --listen "$peer_v4" \
+  --listen "$peer_v6" --port "$echo_port" > peer.jsonl
+
+# 在 Mac 的独立终端采集控制台、接口切换前后的物理出口证据
+sudo /usr/sbin/tcpdump -ni "$wan_if" -s 0 -w "tun-$wan_if.pcap" \
+  "host $peer_v4 or host $peer_v6 or port 53 or port 853"
+
+# 在启用 TUN 前开始运行，让两种地址族的已有 TCP 连接先建立
+python3 -B tools/macos_tun_regression.py probe --ipv4 "$peer_v4" --ipv6 "$peer_v6" \
+  --port "$echo_port" --dns-zone "$dns_zone" --dns-expect "$dns_address" > client.jsonl
+```
+
+记录每次操作的时间戳，并把 `service-status --host-maintenance --expect <state>` 的时间戳和本机、对端的 JSON 行、PCAP 对齐。切换 Wi‑Fi 或换物理接口时，在相关物理出口同时抓包。至少覆盖这几组情形。
+
+| 操作 | 通过条件 |
+| --- | --- |
+| 普通代理已开启后启用 TUN | 预检拒绝时原普通代理与系统代理保留。PF 确认后旧 TCP 不再从直连出口发送，新 TCP 和 UDP 从代理出口到达。 |
+| GUI 在交接前后退出，或辅助服务在交接中重启 | PF 保持阻断。等待交接的会话需从托盘恢复，确认过的会话由服务恢复。 |
+| 核心崩溃、辅助服务崩溃、切换节点、Wi‑Fi 变化、睡眠唤醒 | 断线期间两种地址族的既有和新建探针均无公网直连，连通后从代理出口恢复。 |
+| 应用解析新域名，另测虚拟解析器的 TCP 与 UDP | `getaddrinfo` 获得预期记录，物理网卡没有发出应用查询的明文 DNS。选定节点使用的引导解析按会话单独核对。 |
+| 主动禁用，含清理中重启辅助服务 | 先验证专用 DNS 和 utun 已清理，再验证专用 PF 规则与引用解除，随后公网直连恢复。整机重启仍保持关闭。 |
+
+受控路由通过后，先禁用 TUN，再从控制台运行以下命令。它在保护和临时资源全部清理后重新加载服务的全机路由配置，沿用同一次开机加载的 PF 入口。随后在自己的真实节点上重复启停、DNS 和故障项。对照日志中的代理公网出口与 Mac 的普通出口地址。两者若重合，以物理 PCAP 判定直连。
+
+```sh
+sudo python3 -B tools/macos_tun_service.py use-full-routes --host-maintenance
+```
+
+```sh
+sudo python3 -B tools/macos_tun_service.py recover --host-maintenance
+sudo python3 -B tools/macos_tun_service.py uninstall --host-maintenance
+```
+
+普通应急恢复等待 Qv2ray 的临时 DNS 与 utun 清理，再释放自己的 PF 规则和引用。辅助程序或引用文件损坏时，在本机控制台给 `recover` 加上 `--anchor-only` 解除专用规则，并用 `pfctl -s References` 检查残留的引用。卸载按标记移除自己安装的 PF 入口，保留同时期对 PF 文件的其他编辑。
+
+## AIO 并行自用版
+
+在 Apple Silicon macOS 26 上打开 `Qv2ray-AIO.pkg`。安装后从「应用程序」打开 **Qv2ray AIO**。首次选择「复制旧版节点与订阅」时，选中含有 `groups.json` 与 `connections.json` 的旧配置目录。应用在独立目录中创建副本。在「首选项 → 内核设置」中，核心路径留空使用内置 Xray，资源目录留空使用随包的规则数据。两项均可单独指定，清空后点击「确定」即可恢复对应的内置默认值。
+
+首次安装成功暂存 PF 后，托盘显示待重启。重启后在托盘启用 TUN。PF 不兼容时可先使用普通代理，并在解决冲突后通过「应用程序」里的 **Qv2ray AIO Maintenance** 修复。这里也能应急解除网络保护或卸载。升级时先在托盘禁用 TUN、退出 AIO，再运行新的安装包。日常只让一个应用接管系统代理。先选择节点，勾选右侧「TUN 模式」后点「连接 TUN」。如果普通代理仍在运行，按钮显示「切换到 TUN」。勾选只选择本次运行中的连接方式。连接成功后右侧按钮变为「断开」。选择另一个节点时，状态栏保留正在使用的节点，点击「切换节点」才会开始切换。
+
+### 连接状态和诊断
+
+- 绿色状态表示隧道已建立。HTTPS 耗时由 GUI 通过系统路由直接访问检测网址获得，跳过普通代理的 HTTP 和 SOCKS 端口。检查超时时状态栏显示具体故障，保留断开操作。点击「检查连通性」可单独复测。
+- 隧道离线且保护仍然生效时，后台按 2、5、10、30 秒的间隔重试，之后每隔 30 秒重试。可点「立即重试」，也可选择「断开并解除保护」。后台失联时显示状态未知，等待重新确认。
+- 速度图使用当前 utun 的 64 位收发计数，每秒采样，显示最近 60 个样本。本次累计以当前隧道为准，重新建隧道或换节点后从新设备开始计算。
+- 后台在内存中保留最近 500 条脱敏事件。勾选「调试日志」可查看阶段耗时。「复制诊断」只复制专用诊断信息和脱敏事件。GUI 发起的 HTTPS 检测结果会随界面重新打开而刷新。
+- 退出时可以保留后台 TUN、断开后退出，或取消。保留后台时，下次打开界面会重新读取节点状态、曲线和日志。升级前请选「断开 TUN 并退出」。
+
+构建机准备 Qt 5、项目 CMake 依赖、Go、Xcode 命令行工具及解压后的 Darwin arm64 Xray 26.11.9。使用前文配置的 Release Qt 构建目录，执行以下命令。
+
+```sh
+python3 tools/macos-aio/build.py --qt-build "$qt_build" --xray-dir "$xray_release" \
+  --output ../dist/Qv2ray-AIO.pkg
+```
+
+产物使用本机开发签名的应用和原生维护程序。安装包包含所需运行库与数据。发布分发用的 Installer 证书签名和公证需单独办理。本机端到端 TUN 验收沿用上面的维护窗口与物理出口取证步骤。

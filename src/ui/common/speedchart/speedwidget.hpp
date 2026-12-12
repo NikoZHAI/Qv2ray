@@ -60,6 +60,7 @@ class SpeedWidget : public QGraphicsView
 
     explicit SpeedWidget(QWidget *parent = nullptr);
     void UpdateSpeedPlotSettings();
+    void SetTunnelMode(bool enabled) { tunnelMode = enabled; }
     void AddPointData(QMap<SpeedWidget::GraphType, long> data);
     void Clear();
     void replot();
@@ -77,6 +78,7 @@ class SpeedWidget : public QGraphicsView
     };
 
     quint64 maxYValue();
+    bool tunnelMode = false;
     QList<PointData> dataCollection;
 
     QMap<GraphType, GraphProperties> m_properties;

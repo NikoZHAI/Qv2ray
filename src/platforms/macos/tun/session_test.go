@@ -29,6 +29,7 @@ type recordedPlatform struct {
 	calls      []string
 	fail       string
 	generation uint64
+	startError error
 }
 
 func (p *recordedPlatform) call(operation string) error {
@@ -47,6 +48,9 @@ func (p *recordedPlatform) Release(context.Context) error     { return p.call("r
 
 func (p *recordedPlatform) Start(_ context.Context, _ Node, generation uint64) error {
 	p.generation = generation
+	if p.startError != nil {
+		return p.startError
+	}
 	return p.call("start")
 }
 
@@ -75,17 +79,24 @@ func (s *recordedStore) Clear() error {
 
 var testSelection = Selection{Connection: "node", Group: "group"}
 
+func enableTestSession(ctx context.Context, session *Session) error {
+	if err := session.PrepareEnable(ctx, testSelection, []byte(testProfile)); err != nil {
+		return err
+	}
+	return session.ConfirmEnable(ctx, testSelection, session.Status().OperationID)
+}
+
 func TestFailedPreflightLeavesExistingIntentUntouched(t *testing.T) {
 	ctx := context.Background()
 	platform := &recordedPlatform{}
 	store := &recordedStore{platform: platform}
 	session := NewSession(platform, store)
-	if err := session.Enable(ctx, testSelection, []byte(testProfile)); err != nil {
+	if err := enableTestSession(ctx, session); err != nil {
 		t.Fatal(err)
 	}
 	existing := store.intent
 	platform.calls, platform.fail = nil, "preflight"
-	if err := session.Preflight(ctx, []byte(testProfile)); err == nil {
+	if err := session.Enable(ctx, Selection{Connection: "replacement", Group: "group"}, []byte(testProfile)); err == nil {
 		t.Fatal("expected the platform preflight to fail")
 	}
 	expectCalls(t, platform, "preflight")
@@ -105,10 +116,10 @@ func TestStartupFailureKeepsProtection(t *testing.T) {
 	platform := &recordedPlatform{fail: "start"}
 	store := &recordedStore{platform: platform}
 	session := NewSession(platform, store)
-	if err := session.Enable(context.Background(), testSelection, []byte(testProfile)); err == nil {
+	if err := enableTestSession(context.Background(), session); err == nil {
 		t.Fatal("expected a startup failure")
 	}
-	expectCalls(t, platform, "save", "arm", "stop", "start", "stop", "verify")
+	expectCalls(t, platform, "preflight", "save", "arm", "verify", "save", "stop", "start", "stop", "verify")
 	if session.Status().State != Offline || store.intent == nil {
 		t.Fatal("startup failure lost the protection intent")
 	}
@@ -117,10 +128,10 @@ func TestStartupFailureKeepsProtection(t *testing.T) {
 func TestFailedGuardNeverStartsTunnel(t *testing.T) {
 	platform := &recordedPlatform{fail: "arm"}
 	session := NewSession(platform, &recordedStore{platform: platform})
-	if err := session.Enable(context.Background(), testSelection, []byte(testProfile)); err == nil {
+	if err := enableTestSession(context.Background(), session); err == nil {
 		t.Fatal("expected an arm failure")
 	}
-	expectCalls(t, platform, "save", "arm")
+	expectCalls(t, platform, "preflight", "save", "arm")
 	if session.Status().State != Unverified {
 		t.Fatal("an unverified filter was reported as active protection")
 	}
@@ -130,7 +141,7 @@ func TestSwitchAndDelayedExitRetainProtection(t *testing.T) {
 	ctx := context.Background()
 	platform := &recordedPlatform{}
 	session := NewSession(platform, &recordedStore{platform: platform})
-	if err := session.Enable(ctx, testSelection, []byte(testProfile)); err != nil {
+	if err := enableTestSession(ctx, session); err != nil {
 		t.Fatal(err)
 	}
 	previous := platform.generation
@@ -139,7 +150,7 @@ func TestSwitchAndDelayedExitRetainProtection(t *testing.T) {
 		t.Fatal(err)
 	}
 	session.CoreExited(ctx, previous)
-	expectCalls(t, platform, "save", "arm", "stop", "start", "verify")
+	expectCalls(t, platform, "preflight", "save", "arm", "stop", "start", "verify")
 	if status := session.Status(); status.Connection != "second" || status.State != Connected {
 		t.Fatalf("unexpected status after delayed notification: %+v", status)
 	}
@@ -156,7 +167,7 @@ func TestRecoverInterruptedDisableDoesNotArm(t *testing.T) {
 	platform := &recordedPlatform{}
 	store := &recordedStore{platform: platform}
 	session := NewSession(platform, store)
-	if err := session.Enable(ctx, testSelection, []byte(testProfile)); err != nil {
+	if err := enableTestSession(ctx, session); err != nil {
 		t.Fatal(err)
 	}
 	platform.calls, platform.fail = nil, "clear"
@@ -194,7 +205,7 @@ func TestMissingSelectionCanReleaseOwnedProtectionAfterRestart(t *testing.T) {
 	if session.Status().State != Unverified {
 		t.Fatal("possible orphaned protection was shown as disabled")
 	}
-	if err := session.Enable(ctx, testSelection, []byte(testProfile)); err == nil {
+	if err := enableTestSession(ctx, session); err == nil {
 		t.Fatal("enable unexpectedly replaced unresolved protection")
 	}
 	expectCalls(t, platform)
@@ -267,7 +278,7 @@ func TestDisableDoesNotReleaseBeforeNetworkRestoration(t *testing.T) {
 	platform := &recordedPlatform{}
 	store := &recordedStore{platform: platform}
 	session := NewSession(platform, store)
-	if err := session.Enable(ctx, testSelection, []byte(testProfile)); err != nil {
+	if err := enableTestSession(ctx, session); err != nil {
 		t.Fatal(err)
 	}
 	platform.calls, platform.fail = nil, "stop"
@@ -284,7 +295,7 @@ func TestChangedRoutesOrDNSRepairWithoutReleasingProtection(t *testing.T) {
 	ctx := context.Background()
 	platform := &recordedPlatform{}
 	session := NewSession(platform, &recordedStore{platform: platform})
-	if err := session.Enable(ctx, testSelection, []byte(testProfile)); err != nil {
+	if err := enableTestSession(ctx, session); err != nil {
 		t.Fatal(err)
 	}
 	platform.calls, platform.fail = nil, "check tunnel"
@@ -302,7 +313,7 @@ func TestCancelledDisableDoesNotChangeDurableIntent(t *testing.T) {
 	platform := &recordedPlatform{}
 	store := &recordedStore{platform: platform}
 	session := NewSession(platform, store)
-	if err := session.Enable(ctx, testSelection, []byte(testProfile)); err != nil {
+	if err := enableTestSession(ctx, session); err != nil {
 		t.Fatal(err)
 	}
 	cancelled, cancel := context.WithCancel(ctx)
@@ -314,5 +325,124 @@ func TestCancelledDisableDoesNotChangeDurableIntent(t *testing.T) {
 	expectCalls(t, platform)
 	if store.intent == nil || store.intent.DisableRequested || session.Status().State != Connected {
 		t.Fatal("a cancelled request changed the protection intent")
+	}
+}
+
+func TestHandoverSurvivesRestartAndRequiresMatchingConfirmation(t *testing.T) {
+	ctx := context.Background()
+	platform := &recordedPlatform{}
+	directory := t.TempDir()
+	if err := os.Chmod(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	journal, err := OpenJournal(directory, "current-boot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := NewSession(platform, journal)
+	if err := session.Enable(ctx, testSelection, []byte(testProfile)); err == nil {
+		t.Fatal("enable bypassed the initial handover")
+	}
+	if err := session.PrepareEnable(ctx, testSelection, []byte(testProfile)); err != nil {
+		t.Fatal(err)
+	}
+	expectCalls(t, platform, "preflight", "arm")
+	pending := session.Status()
+	if pending.State != AwaitingHandover || pending.OperationID == "" {
+		t.Fatalf("expected a protected handover, got %+v", pending)
+	}
+	saved, err := journal.Load()
+	if err != nil || saved == nil || saved.HandoverID != pending.OperationID {
+		t.Fatalf("handover was not preserved in the journal: %v", err)
+	}
+
+	platform.calls = nil
+	restarted := NewSession(platform, journal)
+	if err := restarted.Recover(ctx, *saved); err != nil {
+		t.Fatal(err)
+	}
+	if restarted.Status() != pending {
+		t.Fatal("recovery changed the operation that the GUI must confirm")
+	}
+	if err := restarted.Reconcile(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := restarted.ConfirmEnable(ctx, testSelection, "old-operation"); err == nil {
+		t.Fatal("accepted a stale confirmation")
+	}
+	other := Selection{Connection: "other-node", Group: testSelection.Group}
+	if err := restarted.ConfirmEnable(ctx, other, pending.OperationID); err == nil {
+		t.Fatal("accepted a confirmation for a different node")
+	}
+	if err := restarted.Enable(ctx, other, []byte(testProfile)); err == nil {
+		t.Fatal("node switch bypassed the pending handover")
+	}
+	expectCalls(t, platform, "arm", "arm")
+
+	platform.calls, platform.fail = nil, "verify"
+	if err := restarted.ConfirmEnable(ctx, testSelection, pending.OperationID); err == nil {
+		t.Fatal("accepted a handover after losing protection")
+	}
+	expectCalls(t, platform, "verify")
+	platform.calls, platform.fail = nil, ""
+	if err := restarted.Reconcile(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := restarted.ConfirmEnable(ctx, testSelection, pending.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if err := restarted.ConfirmEnable(ctx, testSelection, pending.OperationID); err == nil {
+		t.Fatal("accepted a duplicate confirmation")
+	}
+	expectCalls(t, platform, "arm", "verify", "stop", "start", "verify")
+	saved, err = journal.Load()
+	if err != nil || saved == nil || saved.HandoverID != "" || restarted.Status().State != Connected {
+		t.Fatalf("handover did not commit: %v", err)
+	}
+}
+
+func TestDisableWhileAwaitingHandoverInvalidatesOperation(t *testing.T) {
+	ctx := context.Background()
+	platform := &recordedPlatform{}
+	store := &recordedStore{platform: platform}
+	session := NewSession(platform, store)
+	if err := session.PrepareEnable(ctx, testSelection, []byte(testProfile)); err != nil {
+		t.Fatal(err)
+	}
+	id := session.Status().OperationID
+	platform.calls = nil
+	if err := session.Disable(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.ConfirmEnable(ctx, testSelection, id); err == nil {
+		t.Fatal("accepted a confirmation after disabling")
+	}
+	expectCalls(t, platform, "save", "stop", "release", "clear")
+	if store.intent != nil || session.Status().State != Disabled {
+		t.Fatal("explicit disable left a handover record")
+	}
+}
+
+func TestInitialPreflightFailureDoesNotPersistOrArm(t *testing.T) {
+	platform := &recordedPlatform{fail: "preflight"}
+	store := &recordedStore{platform: platform}
+	session := NewSession(platform, store)
+	if err := session.PrepareEnable(context.Background(), testSelection, []byte(testProfile)); err == nil {
+		t.Fatal("expected preflight to reject the requested profile")
+	}
+	expectCalls(t, platform, "preflight")
+	if store.intent != nil || session.Status().State != Disabled {
+		t.Fatal("failed preflight changed the session")
+	}
+}
+
+func TestProtectedStartupReportsStageWithoutCommandOutput(t *testing.T) {
+	p := &recordedPlatform{startError: &tunnelStartError{"配置双栈路由", errors.New("private endpoint detail")}}
+	s := NewSession(p, &recordedStore{platform: p})
+	if err := enableTestSession(context.Background(), s); err == nil {
+		t.Fatal("expected startup failure")
+	}
+	if s.Status().State != Offline || s.Status().Message != "TUN 启动失败：配置双栈路由" {
+		t.Fatalf("unexpected public error: %+v", s.Status())
 	}
 }

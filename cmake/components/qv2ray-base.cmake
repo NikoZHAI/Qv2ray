@@ -106,6 +106,8 @@ set(QV2RAY_BASE_SOURCES
 
 if(APPLE AND NOT IOS)
     list(APPEND QV2RAY_BASE_SOURCES
+        ${CMAKE_SOURCE_DIR}/src/platforms/macos/QvAioProfile.cpp
+        ${CMAKE_SOURCE_DIR}/src/platforms/macos/QvMacSystemProxy.cpp
         ${CMAKE_SOURCE_DIR}/src/platforms/macos/QvTunClient.cpp
         ${CMAKE_SOURCE_DIR}/src/platforms/macos/QvTunClient.hpp
         )

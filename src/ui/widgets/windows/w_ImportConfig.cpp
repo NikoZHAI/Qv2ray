@@ -89,7 +89,8 @@ QMultiMap<QString, CONFIGROOT> ImportConfigWindow::SelectConnection(bool outboun
 
 int ImportConfigWindow::PerformImportConnection()
 {
-    this->exec();
+    if (this->exec() != Accepted)
+        return 0;
     int count = 0;
     for (const auto &groupObject : connectionsToNewGroup)
     {
@@ -104,7 +105,8 @@ int ImportConfigWindow::PerformImportConnection()
             {
                 connName = protocol + "/" + host + ":" + QSTRN(port) + "-" + GenerateRandomString(5);
             }
-            ConnectionManager->CreateConnection(connConf, connName, groupId, true);
+            if (!ConnectionManager->CreateConnection(connConf, connName, groupId, true).isEmpty())
+                ++count;
         }
     }
 
@@ -119,10 +121,13 @@ int ImportConfigWindow::PerformImportConnection()
             {
                 connName = protocol + "/" + host + ":" + QSTRN(port) + "-" + GenerateRandomString(5);
             }
-            ConnectionManager->CreateConnection(connConf, connName, groupId, true);
+            if (!ConnectionManager->CreateConnection(connConf, connName, groupId, true).isEmpty())
+                ++count;
         }
     }
 
+    if (count > 0)
+        ConnectionManager->SaveConnectionConfig();
     return count;
 }
 

@@ -10,22 +10,32 @@ import (
 )
 
 const (
-	SocketPath      = "/var/run/qv2ray-tun/control.sock"
-	protocolVersion = 1
+	protocolVersion = 2
 	maxRequestBytes = 64 * 1024
 )
 
+var SocketPath = "/var/run/qv2ray-tun/control.sock"
+var BuildID = "development"
+
 type Request struct {
-	Version   int             `json:"version"`
-	Action    string          `json:"action"`
-	Selection Selection       `json:"selection,omitempty"`
-	Profile   json.RawMessage `json:"profile,omitempty"`
+	SessionID   string          `json:"sessionId,omitempty"`
+	AfterSample uint64          `json:"afterSample,omitempty"`
+	Stream      string          `json:"stream,omitempty"`
+	After       uint64          `json:"after,omitempty"`
+	Version     int             `json:"version"`
+	Action      string          `json:"action"`
+	Selection   Selection       `json:"selection,omitempty"`
+	Profile     json.RawMessage `json:"profile,omitempty"`
+	OperationID string          `json:"operationId,omitempty"`
 }
 
 type Response struct {
-	Version int    `json:"version"`
-	Status  Status `json:"status"`
-	Error   string `json:"error,omitempty"`
+	Monitor   *Monitor `json:"monitor,omitempty"`
+	Build     string   `json:"build,omitempty"`
+	Readiness string   `json:"readiness,omitempty"`
+	Version   int      `json:"version"`
+	Status    Status   `json:"status"`
+	Error     string   `json:"error,omitempty"`
 }
 
 // Serve handles one newline-delimited request per connection. A Darwin
@@ -56,14 +66,24 @@ func (s *Session) Serve(service context.Context, conn net.Conn, peerUID, ownerUI
 	if err := conn.SetWriteDeadline(time.Now().Add(2 * time.Second)); err != nil {
 		return
 	}
-	_ = json.NewEncoder(conn).Encode(Response{Version: protocolVersion, Status: s.Status(), Error: actionError})
+	detail := ""
+	if s.installationCheck != nil && request.Action == "status" {
+		detail = s.installationCheck()
+	}
+	reply := Response{Build: BuildID, Readiness: detail, Version: protocolVersion, Status: s.Status(), Error: actionError}
+	if actionError == "" && request.Action == "status" && peerUID == ownerUID {
+		status, monitor := s.snapshot(request)
+		reply.Status = status
+		reply.Monitor = &monitor
+	}
+	_ = json.NewEncoder(conn).Encode(reply)
 }
 
 func (s *Session) executeRequest(ctx context.Context, request Request, owner bool) string {
 	switch request.Action {
 	case "status":
 		return ""
-	case "validate", "enable":
+	case "prepare-enable", "confirm-enable", "enable", "retry":
 		if !owner {
 			return "Only the installed owner can select a TUN node."
 		}
@@ -73,17 +93,22 @@ func (s *Session) executeRequest(ctx context.Context, request Request, owner boo
 		if request.Selection.Connection == "" || request.Selection.Group == "" {
 			return "Select a connection before enabling TUN."
 		}
-		if request.Action == "validate" {
-			if err := s.Preflight(ctx, request.Profile); err != nil {
-				return err.Error()
+		var err error
+		switch request.Action {
+		case "prepare-enable":
+			err = s.PrepareEnable(ctx, request.Selection, request.Profile)
+		case "confirm-enable":
+			err = s.ConfirmEnable(ctx, request.Selection, request.OperationID)
+		case "retry":
+			err = s.Retry(ctx, request.Selection)
+		case "enable":
+			err = s.Enable(ctx, request.Selection, request.Profile)
+		}
+		if err != nil {
+			if status := s.Status(); status.State == Unverified || status.State == Offline {
+				return operationFailure(status, "Could not enable TUN.")
 			}
-			return ""
-		}
-		if _, err := ParseProfile(request.Profile); err != nil {
 			return err.Error()
-		}
-		if err := s.Enable(ctx, request.Selection, request.Profile); err != nil {
-			return operationFailure(s.Status(), "Could not enable TUN.")
 		}
 	case "disable":
 		if err := s.Disable(ctx); err != nil {

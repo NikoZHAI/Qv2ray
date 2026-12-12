@@ -3,6 +3,10 @@
 #include "base/models/QvCoreSettings.hpp"
 #include "base/models/QvSafeType.hpp"
 
+#ifdef Q_OS_MACOS
+#include "platforms/macos/QvAio.hpp"
+#endif
+
 #include <chrono>
 
 constexpr int QV2RAY_CONFIG_VERSION = 14;
@@ -100,13 +104,60 @@ namespace Qv2ray::base::config
 #define _VARNAME_VASSETSPATH_ v2AssetsPath_win
 #endif
 
-        inline const QString KernelPath(const QString &path = "")
+#ifdef Q_OS_MACOS
+        static QString BundledAssetsPath()
         {
-            return path.isEmpty() ? _VARNAME_VCOREPATH_ : _VARNAME_VCOREPATH_ = path;
+            return QDir::cleanPath(QCoreApplication::applicationDirPath() + "/../Resources/vcore");
         }
-        inline const QString AssetsPath(const QString &path = "")
+
+        static bool UsesBundledPath(const QString &value)
         {
-            return path.isEmpty() ? _VARNAME_VASSETSPATH_ : _VARNAME_VASSETSPATH_ = path;
+            return value.trimmed().isEmpty() || value == QStringLiteral("@bundled");
+        }
+#endif
+
+        QString KernelPath() const
+        {
+#ifdef Q_OS_MACOS
+            if (IsQvAio() && UsesBundledPath(v2CorePath_macx))
+                return BundledAssetsPath() + "/xray";
+#endif
+            return _VARNAME_VCOREPATH_;
+        }
+
+        QString AssetsPath() const
+        {
+#ifdef Q_OS_MACOS
+            if (IsQvAio() && UsesBundledPath(v2AssetsPath_macx))
+                return BundledAssetsPath();
+#endif
+            return _VARNAME_VASSETSPATH_;
+        }
+
+        void SetKernelPath(const QString &path)
+        {
+#ifdef Q_OS_MACOS
+            if (IsQvAio() && (UsesBundledPath(path) || path == BundledAssetsPath() + "/xray"))
+            {
+                v2CorePath_macx.clear();
+                return;
+            }
+#endif
+            if (!path.isEmpty())
+                _VARNAME_VCOREPATH_ = path;
+        }
+
+        void SetAssetsPath(const QString &path)
+        {
+#ifdef Q_OS_MACOS
+            if (IsQvAio() && (UsesBundledPath(path) || path == BundledAssetsPath()))
+            {
+                v2AssetsPath_macx.clear();
+                return;
+            }
+#endif
+            if (!path.isEmpty())
+                _VARNAME_VASSETSPATH_ = path;
         }
 
 #undef _VARNAME_VCOREPATH_

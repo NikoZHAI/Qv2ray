@@ -101,10 +101,11 @@ void MainWindow::MWSetSystemProxy()
         LOG("ProxyAddress: " + proxyAddress);
         LOG("HTTP Port: " + QSTRN(httpPort));
         LOG("SOCKS Port: " + QSTRN(socksPort));
-        SetSystemProxy(proxyAddress, httpPort, socksPort);
-#ifdef Q_OS_MACOS
-        systemProxyConfigured = true;
-#endif
+        if (!SetSystemProxy(proxyAddress, httpPort, socksPort))
+        {
+            QvMessageBoxWarn(this, tr("Cannot set system proxy"), tr("Could not configure the system proxy."));
+            return;
+        }
         qvAppTrayIcon->setIcon(Q_TRAYICON("tray-systemproxy"));
         if (!GlobalConfig.uiConfig.quietMode)
         {
@@ -120,11 +121,12 @@ void MainWindow::MWSetSystemProxy()
 
 void MainWindow::MWClearSystemProxy()
 {
-    ClearSystemProxy();
-#ifdef Q_OS_MACOS
-    systemProxyConfigured = false;
-#endif
-    qvAppTrayIcon->setIcon(KernelInstance->CurrentConnection().isEmpty() ? Q_TRAYICON("tray") : Q_TRAYICON("tray-connected"));
+    if (!ClearSystemProxy())
+    {
+        QvMessageBoxWarn(this, tr("Cannot clear system proxy"), tr("Qv2ray could not verify restoration of its system proxy settings."));
+        return;
+    }
+    qvAppTrayIcon->setIcon(ConnectionManager->CurrentConnection().isEmpty() ? Q_TRAYICON("tray") : Q_TRAYICON("tray-connected"));
     if (!GlobalConfig.uiConfig.quietMode)
     {
         QvWidgetApplication->ShowTrayMessage(tr("System proxy removed."));
@@ -208,7 +210,7 @@ void MainWindow::CheckSubscriptionsUpdate()
 
 void MainWindow::updateColorScheme()
 {
-    qvAppTrayIcon->setIcon(KernelInstance->CurrentConnection().isEmpty() ? Q_TRAYICON("tray") : Q_TRAYICON("tray-connected"));
+    qvAppTrayIcon->setIcon(ConnectionManager->CurrentConnection().isEmpty() ? Q_TRAYICON("tray") : Q_TRAYICON("tray-connected"));
     //
     importConfigButton->setIcon(QIcon(QV2RAY_COLORSCHEME_FILE("add")));
     updownImageBox->setStyleSheet("image: url(" + QV2RAY_COLORSCHEME_FILE("netspeed_arrow") + ")");
@@ -229,6 +231,10 @@ void MainWindow::updateColorScheme()
     clearChartBtn->setIcon(QIcon(QV2RAY_COLORSCHEME_FILE("ashbin")));
     clearlogButton->setIcon(QIcon(QV2RAY_COLORSCHEME_FILE("ashbin")));
     //
+#ifdef Q_OS_MACOS
+    if (tunModeAction)
+        RefreshAioControls();
+#endif
     locateBtn->setIcon(QIcon(QV2RAY_COLORSCHEME_FILE("map")));
     sortBtn->setIcon(QIcon(QV2RAY_COLORSCHEME_FILE("arrow-down-filling")));
     collapseGroupsBtn->setIcon(QIcon(QV2RAY_COLORSCHEME_FILE("arrow-up")));

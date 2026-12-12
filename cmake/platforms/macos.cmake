@@ -2,6 +2,9 @@ find_package(Iconv REQUIRED)
 find_library(CARBON NAMES Carbon)
 find_library(COCOA NAMES Cocoa)
 find_library(SECURITY NAMES Security)
+find_library(SYSTEM_CONFIGURATION NAMES SystemConfiguration)
+
+target_link_libraries(qv2ray_baselib ${SECURITY} ${SYSTEM_CONFIGURATION})
 
 target_link_libraries(qv2ray PUBLIC
     Iconv::Iconv

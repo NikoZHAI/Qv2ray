@@ -19,34 +19,6 @@ namespace Qv2ray::components::proxy
 {
 
     using ProcessArgument = QPair<QString, QStringList>;
-#ifdef Q_OS_MACOS
-    QStringList macOSgetNetworkServices()
-    {
-        QProcess p;
-        p.setProgram("/usr/sbin/networksetup");
-        p.setArguments(QStringList{ "-listallnetworkservices" });
-        p.start();
-        p.waitForStarted();
-        p.waitForFinished();
-        LOG(p.errorString());
-        auto str = p.readAllStandardOutput();
-        auto lines = SplitLines(str);
-        QStringList result;
-
-        // Start from 1 since first line is unneeded.
-        for (auto i = 1; i < lines.count(); i++)
-        {
-            // * means disabled.
-            if (!lines[i].contains("*"))
-            {
-                result << lines[i];
-            }
-        }
-
-        LOG("Found " + QSTRN(result.size()) + " network services: " + result.join(";"));
-        return result;
-    }
-#endif
 #ifdef Q_OS_WIN
 #define NO_CONST(expr) const_cast<wchar_t *>(expr)
     // static auto DEFAULT_CONNECTION_NAME =
@@ -246,7 +218,7 @@ namespace Qv2ray::components::proxy
     }
 #endif
 
-    void SetSystemProxy(const QString &address, int httpPort, int socksPort)
+    bool SetSystemProxy(const QString &address, int httpPort, int socksPort)
     {
         LOG("Setting up System Proxy");
         bool hasHTTP = (httpPort > 0 && httpPort < 65536);
@@ -256,7 +228,7 @@ namespace Qv2ray::components::proxy
         if (!hasHTTP)
         {
             LOG("Nothing?");
-            return;
+            return false;
         }
         else
         {
@@ -266,7 +238,7 @@ namespace Qv2ray::components::proxy
         if (!hasHTTP && !hasSOCKS)
         {
             LOG("Nothing?");
-            return;
+            return false;
         }
 
         if (hasHTTP)
@@ -404,23 +376,8 @@ namespace Qv2ray::components::proxy
         }
 #else
 
-        for (const auto &service : macOSgetNetworkServices())
-        {
-            LOG("Setting proxy for interface: " + service);
-            if (hasHTTP)
-            {
-                QProcess::execute("/usr/sbin/networksetup", { "-setwebproxystate", service, "on" });
-                QProcess::execute("/usr/sbin/networksetup", { "-setsecurewebproxystate", service, "on" });
-                QProcess::execute("/usr/sbin/networksetup", { "-setwebproxy", service, address, QSTRN(httpPort) });
-                QProcess::execute("/usr/sbin/networksetup", { "-setsecurewebproxy", service, address, QSTRN(httpPort) });
-            }
-
-            if (hasSOCKS)
-            {
-                QProcess::execute("/usr/sbin/networksetup", { "-setsocksfirewallproxystate", service, "on" });
-                QProcess::execute("/usr/sbin/networksetup", { "-setsocksfirewallproxy", service, address, QSTRN(socksPort) });
-            }
-        }
+        if (!SetMacSystemProxy(address, httpPort, socksPort))
+            return false;
 
 #endif
         //
@@ -431,9 +388,10 @@ namespace Qv2ray::components::proxy
         if (hasSOCKS)
             portSettings.insert(Events::SystemProxy::SystemProxyType::SystemProxy_SOCKS, socksPort);
         PluginHost->SendEvent({ portSettings, Events::SystemProxy::SystemProxyStateType::SetProxy });
+        return true;
     }
 
-    void ClearSystemProxy()
+    bool ClearSystemProxy()
     {
         LOG("Clearing System Proxy");
 
@@ -483,18 +441,13 @@ namespace Qv2ray::components::proxy
         }
 
 #else
-        for (const auto &service : macOSgetNetworkServices())
-        {
-            LOG("Clearing proxy for interface: " + service);
-            QProcess::execute("/usr/sbin/networksetup", { "-setautoproxystate", service, "off" });
-            QProcess::execute("/usr/sbin/networksetup", { "-setwebproxystate", service, "off" });
-            QProcess::execute("/usr/sbin/networksetup", { "-setsecurewebproxystate", service, "off" });
-            QProcess::execute("/usr/sbin/networksetup", { "-setsocksfirewallproxystate", service, "off" });
-        }
+        if (!RestoreMacSystemProxy(false).isEmpty())
+            return false;
 
 #endif
         //
         // Trigger plugin events
         PluginHost->SendEvent(Events::SystemProxy::EventObject{ {}, Events::SystemProxy::SystemProxyStateType::ClearProxy });
+        return true;
     }
 } // namespace Qv2ray::components::proxy

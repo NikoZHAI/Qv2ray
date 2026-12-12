@@ -17,6 +17,7 @@ namespace Qv2ray::core::handler
 
         std::optional<QString> StartConnection(const ConnectionGroupPair &id, CONFIGROOT root);
         void StopConnection();
+        bool OrdinaryCoreStopped() const { return vCoreInstance->ProcessStopped() && activeKernels.empty(); }
         const ConnectionGroupPair CurrentConnection() const
         {
             return currentId;

@@ -1,3 +1,6 @@
+#ifdef __APPLE__
+#include "platforms/macos/QvAio.hpp"
+#endif
 #include <QtGlobal>
 
 #ifdef QV2RAY_CLI
@@ -205,6 +208,11 @@ int main(int argc, char *argv[])
     // values to identify instances.
     QCoreApplication::setApplicationVersion(QV2RAY_VERSION_STRING);
 
+#ifdef Q_OS_MACOS
+    if (IsQvAio())
+        QCoreApplication::setApplicationName("qv2ray-aio");
+    else
+#endif
 #ifdef QT_DEBUG
     QCoreApplication::setApplicationName("qv2ray_debug");
 #else
@@ -212,7 +220,7 @@ int main(int argc, char *argv[])
 #endif
 
 #ifdef QV2RAY_GUI
-    QApplication::setApplicationDisplayName("Qv2ray");
+    QApplication::setApplicationDisplayName(QCoreApplication::applicationName() == "qv2ray-aio" ? "Qv2ray AIO" : "Qv2ray");
 #endif
 
 #ifdef QT_DEBUG
@@ -267,7 +275,7 @@ int main(int argc, char *argv[])
 
     app.RunQv2ray();
     const auto reason = app.GetExitReason();
-    if (reason == EXIT_NEW_VERSION_TRIGGER)
+    if (reason == EXIT_NEW_VERSION_TRIGGER && !app.StartupArguments._qvNewVersionPath.isEmpty())
     {
         LOG("Starting new version of Qv2ray: " + app.StartupArguments._qvNewVersionPath);
         QProcess::startDetached(app.StartupArguments._qvNewVersionPath, {});

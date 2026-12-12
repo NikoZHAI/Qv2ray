@@ -65,18 +65,12 @@ namespace Qv2ray::common
 
     bool StringToFile(const QString &text, const QString &targetpath)
     {
-        bool override = false;
-        {
-            QFileInfo info(targetpath);
-            override = info.exists();
-            if (!override && !info.dir().exists())
-                info.dir().mkpath(info.dir().path());
-        }
-        QSaveFile f{ targetpath };
-        f.open(QIODevice::WriteOnly);
-        f.write(text.toUtf8());
-        f.commit();
-        return override;
+        const auto folder = QFileInfo(targetpath).absoluteDir();
+        if (!folder.exists() && !folder.mkpath("."))
+            return false;
+        QSaveFile file(targetpath);
+        const auto bytes = text.toUtf8();
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
     }
     QString JsonToString(const QJsonObject &json, QJsonDocument::JsonFormat format)
     {

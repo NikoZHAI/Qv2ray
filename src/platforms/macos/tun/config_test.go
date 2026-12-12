@@ -1,7 +1,9 @@
 package tun
 
 import (
+	"encoding/json"
 	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -151,5 +153,55 @@ func TestFilterLetsSecondaryInterfaceAcquireNetworkWhilePrimaryIsMissing(t *test
 	}
 	if strings.Contains(rules, "proto tcp") || strings.Contains(rules, "5353") || !strings.HasSuffix(rules, "block drop quick all\n") {
 		t.Fatal("the no-primary-interface rules permit ordinary external traffic")
+	}
+}
+
+func TestVMessOutboundDefaults(t *testing.T) {
+	want, err := ParseProfile([]byte(testProfile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, bind string
+		mux        bool
+		wantError  string
+	}{
+		{"Qt defaults", "0.0.0.0", false, ""},
+		{"IPv6 unspecified", "::", false, ""},
+		{"empty", "", false, ""},
+		{"fixed IPv4", "192.0.2.10", false, "sendThrough"},
+		{"fixed IPv6", "2001:db8::10", false, "sendThrough"},
+		{"interface name", "en0", false, "sendThrough"},
+		{"scoped address", "::%en0", false, "sendThrough"},
+		{"enabled mux", "0.0.0.0", true, "mux"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var profile struct {
+				Outbounds []object `json:"outbounds"`
+			}
+			if err := json.Unmarshal([]byte(testProfile), &profile); err != nil {
+				t.Fatal(err)
+			}
+			out := profile.Outbounds[0]
+			out["sendThrough"] = tc.bind
+			out["mux"] = object{}
+			if tc.mux {
+				out["mux"] = object{"enabled": true}
+			}
+			data, err := json.Marshal(profile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := ParseProfile(data)
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("wildcard did not produce the default node: %v", err)
+			}
+		})
 	}
 }

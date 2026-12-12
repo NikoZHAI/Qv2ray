@@ -1,0 +1,132 @@
+"""Exercise the ordinary proxy directly from an expanded AIO installer on macOS."""
+import argparse
+import http.server
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+
+
+def write_json(path, value):
+    path.write_text(json.dumps(value), encoding="utf-8")
+
+
+def free_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+class Echo(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(self.path.encode())
+
+    def log_message(self, *_):
+        pass
+
+
+def smoke(pkg, work, recover=False):
+    subprocess.run(["/usr/sbin/pkgutil", "--expand-full", pkg, work / "expanded"], check=True)
+    archive, = (work / "expanded").rglob("release.tar.gz")
+    payload = work / "release"
+    payload.mkdir()
+    subprocess.run(["/usr/bin/tar", "-xzf", archive, "-C", payload], check=True)
+    app = payload / "Qv2ray AIO.app"
+    for artifact in (app, payload / "Qv2ray AIO Maintenance.app", payload / "qv2ray-tund", payload / "qv2ray-aio-maintain"):
+        subprocess.run(["codesign", "--verify", "--strict", "--deep", artifact], check=True)
+    executable = app / "Contents/MacOS/qv2ray-aio"
+    # Qt 5 derives its single-instance shared-memory and socket names from TMPDIR.
+    ipc = work / "ipc"
+    ipc.mkdir(mode=0o700)
+    app_env = dict(os.environ, TMPDIR=str(ipc), QV2RAY_AIO_CONFIG_PATH=str(work / "user"))
+    # A smoke profile must never contact the installed privileged TUN service.
+    run_app = ["/usr/bin/sandbox-exec", "-p",
+               '(version 1)(allow default)(deny file-read* (subpath "/private/var/run/qv2ray-aio-tun"))', executable]
+    subprocess.run([*run_app, "--version"], env=app_env, check=True)
+    core = app / "Contents/Resources/vcore/xray"
+    user = work / "user"
+    profile = user / "profile"
+    (profile / "connections").mkdir(parents=True)
+    node_id = str(uuid.uuid4())
+    vmess_port, socks_port = free_port(), free_port()
+    write_json(profile / "Qv2ray.conf", {
+        "config_version": 14, "autoStartBehavior": 1,
+        "autoStartId": {"connectionId": "test", "groupId": "000000000000" if recover else "local"},
+        "kernelConfig": {"enableAPI": False},
+        "inboundConfig": {"useHTTP": False, "socksSettings": {"port": socks_port},
+                          "systemProxySettings": {"setSystemProxy": False}},
+        "defaultRouteConfig": {"connectionConfig": {"bypassLAN": False, "bypassCN": False, "bypassBT": False}},
+    })
+    if not recover:
+        write_json(profile / "connections.json", {"test": {"displayName": "AIO local test"}})
+        write_json(profile / "groups.json", {"local": {"connections": ["test"]}})
+    write_json(profile / "routes.json", {})
+    write_json(profile / "connections/test.qv2ray.json", {
+        "outbounds": [{"protocol": "vmess", "settings": {"vnext": [
+            {"address": "127.0.0.1", "port": vmess_port, "users": [{"id": node_id, "alterId": 0}]}
+        ]}}]
+    })
+    with http.server.HTTPServer(("127.0.0.1", 0), Echo) as echo:
+        destination = echo.server_port
+        threading.Thread(target=echo.serve_forever, daemon=True).start()
+        write_json(work / "node.json", {
+            "log": {"access": str(work / "access.log")},
+            "inbounds": [{"listen": "127.0.0.1", "port": vmess_port, "protocol": "vmess",
+                          "settings": {"clients": [{"id": node_id}]}}],
+            "outbounds": [{"protocol": "freedom", "settings": {"finalRules": [
+                {"action": "allow", "ip": ["127.0.0.1/32"], "port": str(destination)}, {"action": "block", "delay": 0}
+            ]}}],
+        })
+        with (work / "node.log").open("w") as node_log, (work / "app.log").open("w") as app_log:
+            node = subprocess.Popen([core, "run", "-c", work / "node.json"], stdout=node_log, stderr=subprocess.STDOUT)
+            try:
+                for attempt in range(2 if recover else 1):
+                    app_process = subprocess.Popen(run_app, stdout=app_log, stderr=subprocess.STDOUT,
+                                                   start_new_session=True, env=app_env)
+                    try:
+                        token = "/" + uuid.uuid4().hex
+                        for _ in range(40):
+                            reply = subprocess.run(["/usr/bin/curl", "--noproxy", "", "--max-time", "1", "-fsS",
+                                                    "--socks5-hostname", f"127.0.0.1:{socks_port}",
+                                                    f"http://127.0.0.1:{destination}{token}"], capture_output=True)
+                            if reply.stdout == token.encode() and str(destination) in (work / "access.log").read_text():
+                                if recover:
+                                    groups = json.loads((profile / "groups.json").read_text())
+                                    nodes = json.loads((profile / "connections.json").read_text())
+                                    assert groups["000000000000"]["connections"].count("test") == 1 and "test" in nodes
+                                logs = (work / "app.log").read_text()
+                                if "Unknown outbound type: vmess" in logs or "Loaded plugin:" not in logs:
+                                    raise RuntimeError("The packaged VMess metadata plugin did not load.")
+                                print("Packaged VMess connection passed on launch", attempt + 1)
+                                break
+                            time.sleep(0.25)
+                        else:
+                            raise RuntimeError((work / "app.log").read_text()[-2000:])
+                    finally:
+                        try:
+                            os.killpg(app_process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        app_process.wait()
+            finally:
+                node.terminate()
+                node.wait(timeout=5)
+                echo.shutdown()
+
+
+if __name__ == "__main__":
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument("pkg", type=Path)
+    args.add_argument("--recover-index", action="store_true", help="recover a node without indexes and reconnect after restart")
+    options = args.parse_args()
+    package = options.pkg.resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix="qv-aio-smoke-", dir="/private/tmp") as scratch:
+        smoke(package, Path(scratch), options.recover_index)

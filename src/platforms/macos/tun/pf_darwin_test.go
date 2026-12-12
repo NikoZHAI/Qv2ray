@@ -19,6 +19,11 @@ func TestPFVerifyRequiresFirstAnchorAndNoSkippedPhysicalInterfaces(t *testing.T)
 		interfaces string
 		ready      bool
 	}{
+		{"actual Darwin root", "scrub-anchor \"com.apple/*\" all fragment reassemble\r\n" + validRoot, "lo0 (skip)\nen0", true},
+		{"scrub then earlier filter", "scrub in all\npass quick all\n" + validRoot, "en0", false},
+		{"foreign anchor", "anchor \"other\" quick all\n" + validRoot, "en0", false},
+		{"unknown directive", "unknown quick all\n" + validRoot, "en0", false},
+		{"only scrub", "scrub in all\n", "en0", false},
 		{"owned", validRoot, "lo0 (skip)\nen0\n", true},
 		{"second", "pass quick all\n" + validRoot, "en0\n", false},
 		{"skipped", validRoot, "en0 (skip)\n", false},
@@ -99,5 +104,24 @@ func TestPFRecoversCapturedTokenAfterCrash(t *testing.T) {
 	var record filterRecord
 	if err != nil || decodeStrict(data, &record) != nil || record.Token != "103" || record.AcquiringReference {
 		t.Fatalf("reference was not recovered into the durable record: %+v (%v)", record, err)
+	}
+}
+
+func TestPFReleaseRejectsUnrecordedRules(t *testing.T) {
+	guard := &PFGuard{run: func(_ context.Context, _ string, args ...string) (string, string, error) {
+		if !slices.Equal(args, []string{"-a", PFAnchor, "-sr"}) {
+			t.Fatalf("unexpected PF command: %v", args)
+		}
+		return "block drop quick all\n", "", nil
+	}}
+	if err := guard.Release(context.Background()); err == nil {
+		t.Fatal("unrecorded rules were reported as released")
+	}
+}
+
+func TestAIOBootRules(t *testing.T) {
+	const observed = "scrub-anchor \"com.apple/*\" all fragment reassemble\nanchor \"org.qv2ray.aio.tun\" quick all\nanchor \"com.apple/*\" all\n"
+	if !firstFilterIsAnchor(observed, "org.qv2ray.aio.tun") {
+		t.Fatal("first filter anchor on macOS was rejected")
 	}
 }

@@ -75,6 +75,6 @@ class Qv2rayPlatformApplication
 
   private:
     void quitInternal();
-    Qv2rayExitReason _exitReason;
+    Qv2rayExitReason _exitReason = EXIT_NORMAL;
     bool parseCommandLine(QString *errorMessage, bool *canContinue);
 };

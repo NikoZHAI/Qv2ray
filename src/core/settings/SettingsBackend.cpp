@@ -3,6 +3,10 @@
 #include "base/Qv2rayLog.hpp"
 #include "utils/QvHelpers.hpp"
 
+#ifdef Q_OS_MACOS
+#include "platforms/macos/QvAio.hpp"
+#endif
+
 #define QV_MODULE_NAME "SettingsBackend"
 constexpr auto QV2RAY_CONFIG_PATH_ENV_NAME = "QV2RAY_CONFIG_PATH";
 
@@ -104,9 +108,19 @@ namespace Qv2ray::core::config
         //
         //
         // Some built-in search paths for Qv2ray to find configs. (load the first one if possible).
-        const auto useManualConfigPath = qEnvironmentVariableIsSet(QV2RAY_CONFIG_PATH_ENV_NAME);
-        const auto manualConfigPath = qEnvironmentVariable(QV2RAY_CONFIG_PATH_ENV_NAME);
+        auto useManualConfigPath = qEnvironmentVariableIsSet(QV2RAY_CONFIG_PATH_ENV_NAME);
+        auto manualConfigPath = qEnvironmentVariable(QV2RAY_CONFIG_PATH_ENV_NAME);
         //
+#ifdef Q_OS_MACOS
+        if (IsQvAio())
+        {
+            const QString base = qEnvironmentVariable("QV2RAY_AIO_CONFIG_PATH", configQv2ray);
+            if (!PrepareAioProfile(base))
+                return false;
+            useManualConfigPath = true;
+            manualConfigPath = QDir(base).filePath("profile");
+        }
+#endif
         QStringList configFilePaths;
         if (useManualConfigPath)
         {
@@ -212,8 +226,13 @@ namespace Qv2ray::core::config
                 return false;
             }
 
-            GlobalConfig.kernelConfig.KernelPath(QV2RAY_DEFAULT_VCORE_PATH);
-            GlobalConfig.kernelConfig.AssetsPath(QV2RAY_DEFAULT_VASSETS_PATH);
+#ifdef Q_OS_MACOS
+            if (!IsQvAio())
+#endif
+            {
+                GlobalConfig.kernelConfig.SetKernelPath(QV2RAY_DEFAULT_VCORE_PATH);
+                GlobalConfig.kernelConfig.SetAssetsPath(QV2RAY_DEFAULT_VASSETS_PATH);
+            }
             GlobalConfig.logLevel = 3;
             GlobalConfig.uiConfig.language = QLocale::system().name();
             GlobalConfig.defaultRouteConfig.dnsConfig.servers.append({ "1.1.1.1" });

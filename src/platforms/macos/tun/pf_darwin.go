@@ -17,7 +17,8 @@ import (
 	"syscall"
 )
 
-const PFAnchor = "org.qv2ray.tun"
+var PFAnchor = "org.qv2ray.tun"
+
 const pfBinary = "/sbin/pfctl"
 
 var pfToken = regexp.MustCompile(`(?m)^\s*Token[ \t]*:[ \t]*([0-9]+)[ \t]*$`)
@@ -82,6 +83,15 @@ func OpenPFGuard(journal *Journal) (*PFGuard, error) {
 	}
 	if record.BootID == journal.bootID {
 		guard.record = &record
+	} else {
+		// PF enable references belong to one boot. Never release a token
+		// from an earlier boot or leave it blocking an idle AIO upgrade.
+		if err := os.Remove(guard.path); err != nil {
+			return nil, err
+		}
+		if err := syncDirectory(filepath.Dir(guard.path)); err != nil {
+			return nil, err
+		}
 	}
 	return guard, nil
 }
@@ -93,7 +103,7 @@ type preparedFilter struct {
 }
 
 func (g *PFGuard) prepare(ctx context.Context, config FilterConfig) (preparedFilter, error) {
-	if err := g.checkAttachment(ctx); err != nil {
+	if err := g.CheckAttachment(ctx); err != nil {
 		return preparedFilter{}, err
 	}
 	rules, err := FilterRules(config)
@@ -197,7 +207,7 @@ func (g *PFGuard) Verify(ctx context.Context) error {
 }
 
 func (g *PFGuard) verifyActive(ctx context.Context) error {
-	if err := g.checkAttachment(ctx); err != nil {
+	if err := g.CheckAttachment(ctx); err != nil {
 		return err
 	}
 	active, err := g.readAnchor(ctx)
@@ -226,6 +236,13 @@ func (g *PFGuard) verifyActive(ctx context.Context) error {
 
 func (g *PFGuard) Release(ctx context.Context) error {
 	if g.record == nil {
+		active, err := g.readAnchor(ctx)
+		if err != nil {
+			return err
+		}
+		if active != "" {
+			return errors.New("the Qv2ray PF anchor has rules without a recovery record")
+		}
 		return nil
 	}
 	if _, _, err := g.run(ctx, "", "-a", PFAnchor, "-o", "none", "-f", "-"); err != nil {
@@ -313,7 +330,7 @@ func (g *PFGuard) recoverReference() error {
 	}
 	match := pfToken.FindSubmatch(data)
 	if len(data) > size || len(match) != 2 || string(match[1]) == "0" {
-		return errors.New("PF did not record an enable token; inspect PF references from the VM console")
+		return errors.New("PF did not record an enable token; inspect PF references from the local console")
 	}
 	record := *g.record
 	record.Token, record.AcquiringReference = string(match[1]), false
@@ -325,14 +342,36 @@ func (g *PFGuard) recoverReference() error {
 	return nil
 }
 
-func (g *PFGuard) checkAttachment(ctx context.Context) error {
+// Darwin pfctl -sr also prints normalization rules. Only these known
+// non-filtering directives may precede the quick anchor; fail closed on
+// every other preceding rule (including unknown future directives).
+func firstFilterIsAnchor(rules, anchor string) bool {
+	for _, line := range strings.Split(rules, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		switch fields[0] {
+		case "scrub-anchor", "scrub":
+			continue
+		case "no":
+			if len(fields) > 1 && fields[1] == "scrub" {
+				continue
+			}
+		}
+		name := `"` + anchor + `"`
+		return (len(fields) == 3 || (len(fields) == 4 && fields[3] == "all")) &&
+			fields[0] == "anchor" && fields[1] == name && fields[2] == "quick"
+	}
+	return false
+}
+
+func (g *PFGuard) CheckAttachment(ctx context.Context) error {
 	rules, _, err := g.run(ctx, "", "-sr")
 	if err != nil {
 		return err
 	}
-	first, _, _ := strings.Cut(strings.TrimSpace(rules), "\n")
-	anchor := `anchor "` + PFAnchor + `" quick`
-	if first != anchor && first != anchor+" all" {
+	if !firstFilterIsAnchor(rules, PFAnchor) {
 		return errors.New("the TUN PF anchor must be the first root filter rule")
 	}
 	interfaces, _, err := g.run(ctx, "", "-v", "-s", "Interfaces")
