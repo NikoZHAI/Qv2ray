@@ -4,12 +4,42 @@
 #include "core/connection/StreamSettings.hpp"
 #include "utils/QvHelpers.hpp"
 
+#include <QHostAddress>
+
 #define QV_MODULE_NAME "VMessImporter"
 
 namespace Qv2ray::core::connection
 {
     namespace serialization::vmess
     {
+        // Old clients omitted SNI and used the WebSocket authority. Only a
+        // single, well-formed DNS name is usable as a TLS server name.
+        static QString legacyWebSocketServerName(QString host)
+        {
+            const auto colon = host.indexOf(':');
+            if (colon >= 0)
+            {
+                const auto port = host.mid(colon + 1);
+                static const QRegularExpression decimalPort(QStringLiteral("\\A[0-9]{1,5}\\z"));
+                if (!decimalPort.match(port).hasMatch() || port.toUInt() == 0 || port.toUInt() > 65535)
+                    return {};
+                host.truncate(colon);
+            }
+            if (host.isEmpty() || host != host.trimmed() || host.contains(QChar::Null) || !QHostAddress(host).isNull())
+                return {};
+            auto ace = QUrl::toAce(host);
+            if (ace.endsWith('.'))
+                ace.chop(1);
+            if (ace.isEmpty() || ace.size() > 253)
+                return {};
+            static const QRegularExpression label(QStringLiteral("\\A[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\z"));
+            const auto labels = ace.split('.');
+            for (const auto &part : labels)
+                if (!label.match(QString::fromLatin1(part)).hasMatch())
+                    return {};
+            static const QRegularExpression letter(QStringLiteral("[a-zA-Z]"));
+            return letter.match(QString::fromLatin1(labels.last())).hasMatch() ? QString::fromLatin1(ace) : QString{};
+        }
 
         // From https://github.com/2dust/v2rayN/wiki/分享链接格式说明(ver-2)
         const QString Serialize(const StreamSettingsObject &transfer, const VMessServerObject &server, const QString &alias)
@@ -30,7 +60,8 @@ namespace Qv2ray::core::connection
             vmessUriRoot["tls"] = transfer.security.isEmpty() ? QStringLiteral("none") : transfer.security;
             if (transfer.security == "tls")
             {
-                vmessUriRoot["sni"] = transfer.tlsSettings.serverName;
+                // An explicit empty string opts out of legacy Host inference.
+                vmessUriRoot["sni"] = transfer.tlsSettings.serverName.isEmpty() ? QStringLiteral("") : transfer.tlsSettings.serverName;
                 if (!transfer.tlsSettings.fingerprint.isEmpty())
                     vmessUriRoot["fp"] = transfer.tlsSettings.fingerprint;
                 if (!transfer.tlsSettings.alpn.isEmpty())
@@ -353,7 +384,9 @@ namespace Qv2ray::core::connection
             streaming.security = tls;
             if (tls == "tls")
             {
-                if (net != "ws" && sni.isEmpty() && !host.isEmpty())
+                if (net == "ws" && !vmessConf.contains("sni") && vmessConf.value("host").isString())
+                    sni = legacyWebSocketServerName(host);
+                else if (net != "ws" && sni.isEmpty() && !host.isEmpty())
                     sni = host;
                 streaming.tlsSettings.serverName = sni;
                 streaming.tlsSettings.fingerprint = vmessConf.value("fp").toString();

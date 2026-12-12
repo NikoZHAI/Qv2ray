@@ -15,6 +15,7 @@ endfunction()
 
 ADD_QV2RAY_TEST(parse_ss_url src/core/connection/TestParseSS.cpp)
 ADD_QV2RAY_TEST(parse_vmess_url src/core/connection/TestParseVmess.cpp)
+target_compile_definitions(parse_vmess_url PRIVATE QV_TEST_SNI_HELPER="${CMAKE_CURRENT_SOURCE_DIR}/vmess_sni.py")
 ADD_QV2RAY_TEST(parse_vless_url src/core/connection/TestParseVLESS.cpp)
 ADD_QV2RAY_TEST(generation src/core/connection/TestGeneration.cpp)
 ADD_QV2RAY_TEST(kernel_profile src/TestKernelProfile.cpp)

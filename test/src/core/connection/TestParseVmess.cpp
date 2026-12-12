@@ -1,6 +1,7 @@
 #include "3rdparty/QJsonStruct/QJsonIO.hpp"
 #include "Common.hpp"
 #include "src/core/connection/Serialization.hpp"
+#include <QProcess>
 #define CATCH_CONFIG_MAIN
 #include "catch.hpp"
 
@@ -181,6 +182,12 @@ TEST_CASE("Both VMess link formats preserve the effective WebSocket Host, SNI an
         QJsonIO::SetValue(noSNI, "edge.example:8443", "outbounds", 0, "streamSettings", "wsSettings", "host");
         QString name, noSniError;
         const auto savedLink = ConvertConfigToString("no-sni", "test", noSNI);
+        if (legacy)
+        {
+            const auto payload = QJsonDocument::fromJson(QByteArray::fromBase64(savedLink.mid(8).toLatin1())).object();
+            REQUIRE(payload.value("sni").isString());
+            REQUIRE(payload.value("sni").toString().isEmpty());
+        }
         const auto restored = ConvertConfigFromString(savedLink, &name, &noSniError);
         REQUIRE(restored.size() == 1);
         REQUIRE(QJsonIO::GetValue(restored.first().second, "outbounds", 0, "streamSettings", "tlsSettings", "serverName").toString().isEmpty());
@@ -190,5 +197,58 @@ TEST_CASE("Both VMess link formats preserve the effective WebSocket Host, SNI an
         QString error;
         REQUIRE(ConvertConfigToString("example", "test", bad, true, &error).isEmpty());
         REQUIRE(error.contains("WebSocket Host"));
+    }
+}
+
+TEST_CASE("Only legacy WebSocket TLS links with omitted SNI inherit a DNS Host")
+{
+    QvTestApplication app;
+    QJsonObject input{ { "v", 2 }, { "add", "127.0.0.1" }, { "port", 443 }, { "id", "81798b79-794e-45fa-abe0-1ae17012c2ec" },
+                       { "net", "ws" }, { "tls", "tls" }, { "path", "/example" }, { "scy", "auto" } };
+    QJsonArray handshakes;
+    const auto check = [&](const QString &host, const QString &expected, bool handshake = false) {
+        INFO(host.toStdString());
+        input["host"] = host;
+        const auto link = "vmess://" + QString::fromLatin1(QJsonDocument(input).toJson(QJsonDocument::Compact).toBase64());
+        QString name, error;
+        const auto parsed = ConvertConfigFromString(link, &name, &error);
+        REQUIRE(error.isEmpty());
+        REQUIRE(parsed.size() == 1);
+        auto outbound = parsed.first().second.value("outbounds").toArray().first().toObject();
+        MergeWebSocketHosts(outbound);
+        const auto stream = outbound.value("streamSettings").toObject();
+        REQUIRE(WebSocketHost::read(stream.value("wsSettings").toObject()).value == host);
+        REQUIRE(stream.value("tlsSettings").toObject().value("serverName").toString() == expected);
+        REQUIRE_FALSE(stream.value("tlsSettings").toObject().value("allowInsecure").toBool());
+        if (handshake)
+            handshakes.append(QJsonObject{ { "outbound", outbound }, { "expected", expected } });
+    };
+    check("edge.example.test", "edge.example.test", true);
+    check("edge.example.test:8443", "edge.example.test", true);
+    check("192.0.2.1:443", "", true);
+    for (const auto *host : { "", "127.0.0.1", "::1", "[2001:db8::1]:443", "999.999.999.999", "a..test", "a_.test",
+                              "bad-.test", "-bad.test", "a.test:0", "a.test:65536", "a.test:+80", "a.test:1:2", "a.test:",
+                              "u@a.test", "a.test/x", "a.test,b.test", "a.test?x", "a test", "https://a.test" })
+        check(host, "");
+    check(QString(64, 'a') + ".test", "");
+    input["sni"] = "";
+    check("edge.example.test:8443", "", true);
+    input["sni"] = "origin.example.test";
+    check("edge.example.test", "origin.example.test", true);
+    input.remove("sni");
+    input["tls"] = "none";
+    check("edge.example.test", "");
+
+    if (!qEnvironmentVariableIsEmpty("QV2RAY_TEST_XRAY"))
+    {
+        QProcess observer;
+        observer.start("python3", { "-B", QV_TEST_SNI_HELPER, qEnvironmentVariable("QV2RAY_TEST_XRAY") });
+        REQUIRE(observer.waitForStarted());
+        observer.write(QJsonDocument(handshakes).toJson(QJsonDocument::Compact));
+        observer.closeWriteChannel();
+        REQUIRE(observer.waitForFinished(45000));
+        INFO(observer.readAllStandardError().toStdString());
+        REQUIRE(observer.exitStatus() == QProcess::NormalExit);
+        REQUIRE(observer.exitCode() == 0);
     }
 }
