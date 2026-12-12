@@ -253,10 +253,21 @@ python3 tools/macos-aio/build.py --qt-build "$qt_build" --xray-dir "$xray_releas
 
 普通代理按版本输出识别 Xray、V2Ray 4 和 V2Ray 5。设置页检查、配置校验和启动共用同一种识别方式。TUN 服务始终使用安装包固定版本的 Xray，外置核心路径只影响普通代理。内置 Xray 不接受旧 HTTP/H2、QUIC、域套接字、旧 XTLS 或 TLS 的 `allowInsecure: true`。编辑器保留已有值并提示不兼容的设置，调整前请核对服务端配置。TUN 只接受单个 VMess AEAD 节点，前置代理和多路复用须关闭。
 
-安装包回归测试解包到临时目录，采用独立配置、本地 VMess 服务和 HTTP 回显服务。第一条验证内置 Xray，并在重启后核对恢复的索引。后两条供已有对应版本外置核心时使用。4.27.5 与新版 Xray 在本地测试中出现了 VMess 认证不兼容，最后一条单独验证同版本的客户端与服务端。
+在普通代理模式下，VLESS 节点可以使用 REALITY、Vision 和 XHTTP。选择 Xray 后可在节点编辑器中检查公钥、短 ID、SNI、指纹和传输参数。使用外置 V2Ray 时，应用会拦截 REALITY 和 Vision 配置。实测 V2Ray 4.27.5、4.33.0 和 5.28.0 可以在忽略 REALITY 的情况下连接明文 VLESS 测试服务，单独运行核心的配置检查无法发现这种情况。
+
+编辑器只写回实际修改的字段。更换出站协议会切换到新协议的设置。未在表单中展示的参数可以在 JSON 编辑器中修改。分享链接只能携带相应格式能表达的字段，请保留原始配置作为备份。
+
+安装包回归测试解包到临时目录，采用独立配置、本地 VMess 服务和 HTTP 回显服务。第一条验证内置 Xray，恢复缺少索引的节点，并在两次启动后核对正常退出和累计流量。后两条供已有对应版本外置核心时使用。4.27.5 与新版 Xray 在本地测试中出现了 VMess 认证不兼容，最后一条单独验证同版本的客户端与服务端。
 
 ```sh
-python3 test/macos/aio_package_smoke.py ../dist/Qv2ray-AIO.pkg --recover-index
-python3 test/macos/aio_package_smoke.py ../dist/Qv2ray-AIO.pkg --external-v2ray "$v2ray5"
-python3 test/macos/aio_package_smoke.py ../dist/Qv2ray-AIO.pkg --external-v2ray "$v2ray427" --legacy-server
+python3 test/macos/aio_package_smoke.py ../dist/Qv2ray-AIO.pkg --recover-index --stats-api
+python3 test/macos/aio_package_smoke.py ../dist/Qv2ray-AIO.pkg --external-v2ray "$v2ray5" --stats-api
+python3 test/macos/aio_package_smoke.py ../dist/Qv2ray-AIO.pkg --external-v2ray "$v2ray427" --legacy-server --stats-api
+```
+
+配置检查和链接回读测试可通过环境变量指定真实核心。未指定的外置核心会跳过，其他用例照常执行。统计测试另起一个仅监听回环地址的 gRPC 服务，验证节点切换后丢弃上次连接的响应，并检查无响应时的超时处理。
+
+```sh
+QV2RAY_TEST_XRAY="$xray_release/xray" QV2RAY_TEST_V2RAY4="$v2ray427" QV2RAY_TEST_V2RAY5="$v2ray5" \
+  ctest --test-dir "$qt_build" --output-on-failure
 ```
