@@ -192,7 +192,7 @@ namespace Qv2ray::components::autolaunch
 #endif
             ts << QLatin1String("[Desktop Entry]") << NEWLINE                                 //
                << QLatin1String("Name=") << appName << NEWLINE                                //
-               << QLatin1String("GenericName=") << QLatin1String("V2Ray Frontend") << NEWLINE //
+               << QLatin1String("GenericName=") << QLatin1String("Xray and V2Ray Frontend") << NEWLINE //
                << QLatin1String("Exec=") << appCmdList.join(" ") << NEWLINE                   //
                << QLatin1String("Terminal=") << "false" << NEWLINE                            //
                << QLatin1String("Icon=") << "qv2ray" << NEWLINE                               //

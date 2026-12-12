@@ -195,9 +195,10 @@ PreferencesWindow::PreferencesWindow(QWidget *parent) : QvDialog("PreferenceWind
 #ifdef Q_OS_MACOS
         if (IsQvAio())
         {
+            aioCoreHint->show();
             const auto &kernel = CurrentConfig.kernelConfig;
-            vCorePathTxt->setPlaceholderText(tr("留空使用内置 Xray"));
-            vCoreAssetsPathTxt->setPlaceholderText(tr("留空使用内置规则数据"));
+            vCorePathTxt->setPlaceholderText(tr("Leave blank to use the bundled Xray"));
+            vCoreAssetsPathTxt->setPlaceholderText(tr("Leave blank to use the bundled rule data"));
             vCorePathTxt->setText(kernel.UsesBundledPath(kernel.v2CorePath_macx) ? QString{} : kernel.v2CorePath_macx);
             vCoreAssetsPathTxt->setText(kernel.UsesBundledPath(kernel.v2AssetsPath_macx) ? QString{} : kernel.v2AssetsPath_macx);
         }
@@ -540,7 +541,7 @@ void PreferencesWindow::on_proxyDefaultCb_stateChanged(int arg1)
 void PreferencesWindow::on_selectVAssetBtn_clicked()
 {
     NEEDRESTART
-    QString dir = QFileDialog::getExistingDirectory(this, tr("Open V2Ray assets folder"), QDir::currentPath());
+    QString dir = QFileDialog::getExistingDirectory(this, tr("Select Core Assets Directory"), QDir::currentPath());
 
     if (!dir.isEmpty())
     {
@@ -551,7 +552,7 @@ void PreferencesWindow::on_selectVAssetBtn_clicked()
 
 void PreferencesWindow::on_selectVCoreBtn_clicked()
 {
-    QString core = QFileDialog::getOpenFileName(this, tr("Open V2Ray core file"), QDir::currentPath());
+    QString core = QFileDialog::getOpenFileName(this, tr("Select Xray or V2Ray Executable"), QDir::currentPath());
 
     if (!core.isEmpty())
     {

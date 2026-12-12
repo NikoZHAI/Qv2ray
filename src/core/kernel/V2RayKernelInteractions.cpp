@@ -7,7 +7,7 @@
 #include <QProcess>
 
 #define QV2RAY_GENERATED_FILE_PATH (QV2RAY_GENERATED_DIR + "config.gen.json")
-#define QV_MODULE_NAME "V2RayInteraction"
+#define QV_MODULE_NAME "ProxyCore"
 
 namespace Qv2ray::core::kernel
 {
@@ -56,7 +56,7 @@ namespace Qv2ray::core::kernel
         QFile coreFile(corePath);
 
         if (corePath.isEmpty() || !coreFile.exists())
-            return tr("V2Ray core executable not found.");
+            return tr("Proxy core executable not found.");
 
 #if QV2RAY_FEATURE(kernel_check_filename)
         const QFileInfo selected(corePath);
@@ -64,7 +64,7 @@ namespace Qv2ray::core::kernel
             return tr("Select the proxy core executable, not Qv2ray or v2ctl.");
 #endif
         if (!QFileInfo(coreFile).isFile() || !coreFile.open(QFile::ReadOnly))
-            return tr("V2Ray core file cannot be opened, please ensure there's a file instead of a folder.");
+            return tr("Cannot open the proxy core. Select a readable executable file.");
 
         coreFile.close();
 
@@ -88,7 +88,7 @@ namespace Qv2ray::core::kernel
             case kernel::abi::ABI_NOPE:
             {
                 LOG("Host is incompatible with core");
-                const auto msg = tr("V2Ray core is incompatible with your platform.\r\n"
+                const auto msg = tr("The proxy core is incompatible with your platform.\r\n"
                                     "Expected core ABI is %1, but got actual %2.\r\n"
                                     "Maybe you have downloaded the wrong core?")
                                      .arg(kernel::abi::abiToString(compiledABI), kernel::abi::abiToString(*abi));
@@ -120,7 +120,7 @@ namespace Qv2ray::core::kernel
         const bool hasGeoSite = !assetsPath.isEmpty() && QFileInfo(QDir(assetsPath), "geosite.dat").isFile();
 
         if (!hasGeoIP && !hasGeoSite)
-            return tr("V2Ray assets path is not valid.");
+            return tr("The core assets directory must contain geoip.dat and geosite.dat.");
 
         if (!hasGeoIP)
             return tr("No geoip.dat in assets path.");
@@ -191,14 +191,14 @@ namespace Qv2ray::core::kernel
         connect(vProcess, &QProcess::readyReadStandardOutput, this,
                 [&]() { emit OnProcessOutputReadyRead(vProcess->readAllStandardOutput().trimmed()); });
         connect(vProcess, &QProcess::stateChanged, [&](QProcess::ProcessState state) {
-            DEBUG("V2Ray kernel process status changed: " + QVariant::fromValue(state).toString());
+            DEBUG("Proxy core process status changed: " + QVariant::fromValue(state).toString());
 
-            // If V2Ray crashed AFTER we start it.
+            // If the core crashed AFTER we start it.
             if (kernelStarted && state == QProcess::NotRunning)
             {
-                LOG("V2Ray kernel crashed.");
+                LOG("Proxy core crashed.");
                 StopConnection();
-                emit OnProcessErrored("V2Ray kernel crashed.");
+                emit OnProcessErrored(tr("The proxy core stopped unexpectedly."));
             }
         });
         apiWorker = new APIWorker();
@@ -213,7 +213,7 @@ namespace Qv2ray::core::kernel
         if (kernelStarted)
         {
             LOG("Status is invalid, expect STOPPED when calling StartConnection");
-            return tr("Invalid V2Ray Instance Status.");
+            return tr("The proxy core is already running.");
         }
 
         const auto filePath = QV2RAY_GENERATED_FILE_PATH;
@@ -295,7 +295,7 @@ namespace Qv2ray::core::kernel
         // to capture the real kernel CRASH
         kernelStarted = false;
         vProcess->close();
-        // Block until V2Ray core exits
+        // Block until the core exits
         // Should we use -1 instead of waiting for 30secs?
         vProcess->waitForFinished();
     }

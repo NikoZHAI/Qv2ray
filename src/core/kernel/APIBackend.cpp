@@ -88,7 +88,7 @@ namespace Qv2ray::core::kernel
                 if (apiFailCounter == QV2RAY_API_CALL_FAILEDCHECK_THRESHOLD)
                 {
                     LOG("API call failure threshold reached, cancelling further API aclls.");
-                    emit OnAPIErrored(tr("Failed to get statistics data, please check if V2Ray is running properly"));
+                    emit OnAPIErrored(tr("Cannot read traffic statistics. Check the proxy core and its API port."));
                     apiFailCounter++;
                     QThread::msleep(1000);
                     continue;

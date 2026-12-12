@@ -371,14 +371,12 @@ It cannot be a private address.</source>
 不能是私有 IP 位址。</translation>
     </message>
     <message>
-      <source>(V2Ray 4.13+) The query traffic sent by this DNS, except for localhost and DOHL modes, will carry this identifier, which can be matched with inboundTag in the route.</source>
-      <translation>(V2Ray 4.13+) 除 localhost 和 DoH Local 模式之外，DNS 的查詢流量都會被當作從該入站標籤進入的流量參與路由。</translation>
+      <source>DNS queries carry this tag for inboundTag routing rules, except in localhost and DOHL modes.</source>
+      <translation>除 localhost 和 DOHL 模式外，DNS 查詢會包含此標記，供路由規則的 inboundTag 比對。</translation>
     </message>
     <message>
-      <source>Port for DNS server. Normally it&apos;s 53.
-This entry is ignored by V2Ray core when using DoH servers.</source>
-      <translation>DNS 伺服器端口。通常為 53。
-當使用 DoH 模式時，此項無效。</translation>
+      <source>DNS server port, typically 53. DoH ignores this field.</source>
+      <translation>DNS 伺服器連接埠通常為 53。DoH 會忽略此欄位。</translation>
     </message>
     <message>
       <source>Disable Cache</source>
@@ -1791,56 +1789,56 @@ If your V2Ray core filename happened to be &apos;qv2ray&apos;-something, you are
       <translation>適應暗色託盤主題</translation>
     </message>
     <message>
-      <source>V2Ray Core Settings</source>
-      <translation>V2Ray 核心設定</translation>
+      <source>Proxy Core Settings</source>
+      <translation>代理核心設定</translation>
     </message>
     <message>
-      <source>V2Ray Core Executable Path</source>
-      <translation>V2Ray 核心可執行檔路徑</translation>
+      <source>Core Executable Path</source>
+      <translation>核心執行檔路徑</translation>
     </message>
     <message>
-      <source>V2Ray Assets Directory</source>
-      <translation>V2Ray 資產原始目錄</translation>
+      <source>Core Assets Directory</source>
+      <translation>核心資源目錄</translation>
     </message>
     <message>
-      <source>Check V2Ray Core Settings</source>
-      <translation>檢查 V2Ray 核心設定</translation>
+      <source>Check Proxy Core Settings</source>
+      <translation>檢查代理核心設定</translation>
     </message>
     <message>
-      <source>V2Ray API Subsystem</source>
-      <translation>V2Ray API 子系統</translation>
+      <source>Core Statistics API</source>
+      <translation>核心統計 API</translation>
     </message>
     <message>
-      <source>V2Ray API Port</source>
-      <translation>V2Ray API 端口</translation>
+      <source>Core API Port</source>
+      <translation>核心 API 連接埠</translation>
     </message>
     <message>
-      <source>Outbound Statistics (V2Ray Core v4.26+)</source>
-      <translation>分出站統計 (V2Ray v4.26+)</translation>
+      <source>Outbound Statistics</source>
+      <translation>分出站統計</translation>
     </message>
     <message>
-      <source>Enabling V2Ray Integration will allow the kernel benefit from the V2Ray routing engine.</source>
-      <translation>啟用 V2Ray 外掛程式集成將允許核心受益於 V2Ray 的路由引擎。</translation>
+      <source>Route plugin traffic through the selected proxy core.</source>
+      <translation>讓外掛流量使用所選代理核心的路由規則。</translation>
     </message>
     <message>
-      <source>V2Ray Integration</source>
-      <translation>V2Ray 集成</translation>
+      <source>Use Core Routing</source>
+      <translation>使用核心路由</translation>
     </message>
     <message>
-      <source>Only V2Ray Core v4.21+ is supported.</source>
-      <translation>僅支援 V2Ray v4.21+。</translation>
+      <source>Supports Xray and V2Ray 4.21 or later.</source>
+      <translation>支援 Xray 和 V2Ray 4.21 以上版本。</translation>
     </message>
     <message>
-      <source>Use V2Ray DNS for Direct Connection</source>
-      <translation>為直連使用 V2Ray DNS</translation>
+      <source>Use Core DNS for Direct Connections</source>
+      <translation>直連時使用代理核心的 DNS</translation>
     </message>
     <message>
-      <source>Open V2Ray assets folder</source>
-      <translation>打開 V2Ray 資源檔夾</translation>
+      <source>Select Core Assets Directory</source>
+      <translation>選擇核心資源目錄</translation>
     </message>
     <message>
-      <source>Open V2Ray core file</source>
-      <translation>打開 V2Ray 核心文件</translation>
+      <source>Select Xray or V2Ray Executable</source>
+      <translation>選擇 Xray 或 V2Ray 執行檔</translation>
     </message>
     <message>
       <source>V2Ray path configuration check passed.</source>
@@ -2064,8 +2062,8 @@ This option may be useful for some desktop environments without tray support.</s
       <translation>退出 Qv2ray</translation>
     </message>
     <message>
-      <source>Qv2ray - A cross-platform Qt frontend for V2Ray.</source>
-      <translation>Qv2ray - 跨平台的 V2Ray Qt 前端。</translation>
+      <source>Qv2ray - A cross-platform Qt frontend for Xray and V2Ray.</source>
+      <translation>Qv2ray - 適用於 Xray 和 V2Ray 的跨平台 Qt 用戶端。</translation>
     </message>
     <message>
       <source>DNS not resolved</source>
@@ -2196,8 +2194,8 @@ This option may be useful for some desktop environments without tray support.</s
       <translation>無效的 ssd 鏈接: JSON 解析失敗: </translation>
     </message>
     <message>
-      <source>Invalid ssd link: rc4-md5 encryption is not supported by v2ray-core</source>
-      <translation>無效的 ssd 鏈接: rc4-md5 加密不被 v2ray-core 支援</translation>
+      <source>This SSD link uses unsupported RC4-MD5 encryption.</source>
+      <translation>此 SSD 連結使用不支援的 RC4-MD5 加密。</translation>
     </message>
     <message>
       <source>VMess string should start with &apos;vmess://&apos;</source>
@@ -2360,8 +2358,8 @@ This option may be useful for some desktop environments without tray support.</s
       <translation>它將被刪除或在將來作為插件提供。</translation>
     </message>
     <message>
-      <source>PAC will still work currently, but please switch to the V2Ray built-in routing as soon as possible.</source>
-      <translation>PAC 目前仍在運行，但請盡快切換到V2Ray內置路由。</translation>
+      <source>PAC still works. Please switch to the proxy core’s built-in routing.</source>
+      <translation>目前仍可使用 PAC，建議改用代理核心的內建路由。</translation>
     </message>
     <message>
       <source>Configuration Upgrade Failed</source>
@@ -2548,8 +2546,8 @@ This option may be useful for some desktop environments without tray support.</s
   <context>
     <name>Qv2ray::core::kernel::APIWorker</name>
     <message>
-      <source>Failed to get statistics data, please check if V2Ray is running properly</source>
-      <translation>無法獲取統計數據，請檢查 V2Ray 是否正常運行</translation>
+      <source>Cannot read traffic statistics. Check the proxy core and its API port.</source>
+      <translation>無法讀取流量統計，請檢查代理核心及其 API 連接埠。</translation>
     </message>
   </context>
   <context>
@@ -2567,12 +2565,12 @@ This option may be useful for some desktop environments without tray support.</s
       <translation>檢查已跳過</translation>
     </message>
     <message>
-      <source>V2Ray core executable not found.</source>
-      <translation>找不到 V2Ray 核心執行文件。</translation>
+      <source>Proxy core executable not found.</source>
+      <translation>找不到代理核心執行檔。</translation>
     </message>
     <message>
-      <source>V2Ray core file cannot be opened, please ensure there&apos;s a file instead of a folder.</source>
-      <translation>V2Ray 核心文件無法打開，請確保路徑指向文件而不是文件夾。</translation>
+      <source>Cannot open the proxy core. Select a readable executable file.</source>
+      <translation>無法開啟代理核心。請選擇可讀取的執行檔。</translation>
     </message>
     <message>
       <source>V2Ray core is incompatible with your platform.<byte value="xd"/>
@@ -2583,8 +2581,8 @@ Maybe you have downloaded the wrong core?</source>
 你可能下載了錯誤的核心？</translation>
     </message>
     <message>
-      <source>V2Ray assets path is not valid.</source>
-      <translation>V2Ray 資源路徑無效。</translation>
+      <source>The core assets directory must contain geoip.dat and geosite.dat.</source>
+      <translation>核心資源目錄必須包含 geoip.dat 和 geosite.dat。</translation>
     </message>
     <message>
       <source>No geoip.dat in assets path.</source>
@@ -2607,8 +2605,8 @@ Maybe you have downloaded the wrong core?</source>
       <translation>配置錯誤</translation>
     </message>
     <message>
-      <source>Invalid V2Ray Instance Status.</source>
-      <translation>無效的 V2Ray 實例狀態。</translation>
+      <source>The proxy core is already running.</source>
+      <translation>代理核心正在執行。</translation>
     </message>
     <message>
       <source>Core file not executable.</source>

@@ -113,7 +113,7 @@ namespace Qv2ray::core::handler
                 //
                 QMap<KernelOptionFlags, QVariant> _inboundSettings;
 
-                LOG("V2RayIntegration: " + QSTRN(pluginPort) + " = " + outProtocol);
+                LOG("Plugin routing: " + QSTRN(pluginPort) + " = " + outProtocol);
                 _inboundSettings[KERNEL_HTTP_ENABLED] = false;
                 _inboundSettings[KERNEL_SOCKS_ENABLED] = true;
                 _inboundSettings[KERNEL_SOCKS_PORT] = pluginPort;
@@ -151,7 +151,7 @@ namespace Qv2ray::core::handler
             const auto firstOutboundProtocol = firstOutbound["protocol"].toString();
             if (GlobalConfig.pluginConfig.v2rayIntegration)
             {
-                LOG("Starting kernels with V2RayIntegration.");
+                LOG("Starting with core routing enabled.");
                 bool hasAllKernelStarted = true;
                 for (auto &[outboundProtocol, kernelObject] : activeKernels)
                 {
@@ -192,8 +192,8 @@ namespace Qv2ray::core::handler
             }
             else if (kernelMap.contains(firstOutboundProtocol))
             {
-                // Connections without V2Ray Integration will have and ONLY have ONE kernel.
-                LOG("Starting kernel " + firstOutboundProtocol + " without V2Ray Integration");
+                // Connections without core routing will have and ONLY have ONE kernel.
+                LOG("Starting kernel " + firstOutboundProtocol + " without core routing");
                 {
                     auto kernel =
                         PluginHost->GetPlugin(kernelMap[firstOutbound["protocol"].toString()])->pluginInterface->GetKernel()->CreateKernel();
@@ -238,7 +238,7 @@ namespace Qv2ray::core::handler
             }
             else
             {
-                LOG("Starting V2Ray without plugin.");
+                LOG("Starting the proxy core without a plugin.");
                 currentId = id;
                 auto result = vCoreInstance->StartConnection(fullConfig);
                 if (result.has_value())

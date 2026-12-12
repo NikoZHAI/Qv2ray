@@ -371,14 +371,12 @@ It cannot be a private address.</source>
 不能是私有 IP 地址。</translation>
     </message>
     <message>
-      <source>(V2Ray 4.13+) The query traffic sent by this DNS, except for localhost and DOHL modes, will carry this identifier, which can be matched with inboundTag in the route.</source>
-      <translation>(V2Ray 4.13+) 除 localhost 和 DoH Local 模式之外，DNS 的查询流量都会被当作从该入站标签进入的流量参与路由。</translation>
+      <source>DNS queries carry this tag for inboundTag routing rules, except in localhost and DOHL modes.</source>
+      <translation>除 localhost 和 DOHL 模式外，DNS 查询会携带此标记，供路由规则中的 inboundTag 匹配。</translation>
     </message>
     <message>
-      <source>Port for DNS server. Normally it&apos;s 53.
-This entry is ignored by V2Ray core when using DoH servers.</source>
-      <translation>DNS 服务器端口。通常为 53。
-当使用 DoH 模式时，此项无效。</translation>
+      <source>DNS server port, typically 53. DoH ignores this field.</source>
+      <translation>DNS 服务器端口，默认为 53。DoH 会忽略此项。</translation>
     </message>
     <message>
       <source>Disable Cache</source>
@@ -1855,56 +1853,56 @@ If your V2Ray core filename happened to be &apos;qv2ray&apos;-something, you are
       <translation>使用浅色托盘图标</translation>
     </message>
     <message>
-      <source>V2Ray Core Settings</source>
-      <translation>V2Ray 核心设置</translation>
+      <source>Proxy Core Settings</source>
+      <translation>代理核心设置</translation>
     </message>
     <message>
-      <source>V2Ray Core Executable Path</source>
-      <translation>V2Ray 核心可执行文件路径</translation>
+      <source>Core Executable Path</source>
+      <translation>核心可执行文件路径</translation>
     </message>
     <message>
-      <source>V2Ray Assets Directory</source>
-      <translation>V2Ray 资源目录</translation>
+      <source>Core Assets Directory</source>
+      <translation>核心资源目录</translation>
     </message>
     <message>
-      <source>Check V2Ray Core Settings</source>
-      <translation>检查 V2Ray 核心设置</translation>
+      <source>Check Proxy Core Settings</source>
+      <translation>检查代理核心设置</translation>
     </message>
     <message>
-      <source>V2Ray API Subsystem</source>
-      <translation>V2Ray API 子系统</translation>
+      <source>Core Statistics API</source>
+      <translation>核心统计 API</translation>
     </message>
     <message>
-      <source>V2Ray API Port</source>
-      <translation>V2Ray API 端口</translation>
+      <source>Core API Port</source>
+      <translation>核心 API 端口</translation>
     </message>
     <message>
-      <source>Outbound Statistics (V2Ray Core v4.26+)</source>
-      <translation>分出站统计 (V2Ray v4.26+)</translation>
+      <source>Outbound Statistics</source>
+      <translation>分出站统计</translation>
     </message>
     <message>
-      <source>Enabling V2Ray Integration will allow the kernel benefit from the V2Ray routing engine.</source>
-      <translation>启用 V2Ray 插件集成将允许核心受益于 V2Ray 的路由引擎。</translation>
+      <source>Route plugin traffic through the selected proxy core.</source>
+      <translation>让插件流量使用所选代理核心的路由规则。</translation>
     </message>
     <message>
-      <source>V2Ray Integration</source>
-      <translation>V2Ray 集成</translation>
+      <source>Use Core Routing</source>
+      <translation>使用核心路由</translation>
     </message>
     <message>
-      <source>Only V2Ray Core v4.21+ is supported.</source>
-      <translation>仅支持 V2Ray v4.21+。</translation>
+      <source>Supports Xray and V2Ray 4.21 or later.</source>
+      <translation>支持 Xray 和 V2Ray 4.21 及以上版本。</translation>
     </message>
     <message>
-      <source>Use V2Ray DNS for Direct Connection</source>
-      <translation>为直连使用 V2Ray DNS</translation>
+      <source>Use Core DNS for Direct Connections</source>
+      <translation>直连时使用代理核心的 DNS</translation>
     </message>
     <message>
-      <source>Open V2Ray assets folder</source>
-      <translation>打开 V2Ray 资源文件夹</translation>
+      <source>Select Core Assets Directory</source>
+      <translation>选择核心资源目录</translation>
     </message>
     <message>
-      <source>Open V2Ray core file</source>
-      <translation>打开 V2Ray 核心文件</translation>
+      <source>Select Xray or V2Ray Executable</source>
+      <translation>选择 Xray 或 V2Ray 可执行文件</translation>
     </message>
     <message>
       <source>V2Ray path configuration check passed.</source>
@@ -2080,6 +2078,26 @@ This option may be useful for some desktop environments without tray support.</s
       <translation>退出程序，而不是在单击关闭按钮时最小化到托盘。
 此选项可能对某些桌面环境有用，而无需托盘支持。</translation>
     </message>
+    <message>
+      <source>These paths apply to ordinary proxy connections. TUN always uses the bundled Xray.</source>
+      <translation>以上路径仅用于普通代理。TUN 始终使用内置 Xray。</translation>
+    </message>
+    <message>
+      <source>Leave blank to use the bundled Xray</source>
+      <translation>留空使用内置 Xray</translation>
+    </message>
+    <message>
+      <source>Leave blank to use the bundled rule data</source>
+      <translation>留空使用内置规则数据</translation>
+    </message>
+    <message>
+      <source>Checking core…</source>
+      <translation>正在检查核心…</translation>
+    </message>
+    <message>
+      <source>Core and asset paths are valid. Detected %1.</source>
+      <translation>核心和资源目录检查通过。检测到 %1。</translation>
+    </message>
   </context>
   <context>
     <name>QObject</name>
@@ -2128,8 +2146,8 @@ This option may be useful for some desktop environments without tray support.</s
       <translation>退出 Qv2ray</translation>
     </message>
     <message>
-      <source>Qv2ray - A cross-platform Qt frontend for V2Ray.</source>
-      <translation>Qv2ray - 跨平台的 V2Ray Qt 前端。</translation>
+      <source>Qv2ray - A cross-platform Qt frontend for Xray and V2Ray.</source>
+      <translation>Qv2ray - 适用于 Xray 和 V2Ray 的跨平台 Qt 客户端。</translation>
     </message>
     <message>
       <source>DNS not resolved</source>
@@ -2260,8 +2278,8 @@ This option may be useful for some desktop environments without tray support.</s
       <translation>无效的 ssd 链接: json 解析失败: </translation>
     </message>
     <message>
-      <source>Invalid ssd link: rc4-md5 encryption is not supported by v2ray-core</source>
-      <translation>无效的 ssd 链接: rc4-md5 加密不被 v2ray-core 支持</translation>
+      <source>This SSD link uses unsupported RC4-MD5 encryption.</source>
+      <translation>该 SSD 链接使用了不支持的 RC4-MD5 加密。</translation>
     </message>
     <message>
       <source>VMess string should start with &apos;vmess://&apos;</source>
@@ -2424,8 +2442,8 @@ This option may be useful for some desktop environments without tray support.</s
       <translation>它将被删除或在将来作为插件提供。</translation>
     </message>
     <message>
-      <source>PAC will still work currently, but please switch to the V2Ray built-in routing as soon as possible.</source>
-      <translation>PAC 目前仍在运行，但请尽快切换到V2Ray内置路由。</translation>
+      <source>PAC still works. Please switch to the proxy core’s built-in routing.</source>
+      <translation>目前仍可使用 PAC，建议切换到代理核心的内置路由。</translation>
     </message>
     <message>
       <source>Configuration Upgrade Failed</source>
@@ -2612,8 +2630,8 @@ This option may be useful for some desktop environments without tray support.</s
   <context>
     <name>Qv2ray::core::kernel::APIWorker</name>
     <message>
-      <source>Failed to get statistics data, please check if V2Ray is running properly</source>
-      <translation>无法获取统计数据，请检查 V2Ray 是否正常运行</translation>
+      <source>Cannot read traffic statistics. Check the proxy core and its API port.</source>
+      <translation>无法读取流量统计，请检查代理核心及其 API 端口。</translation>
     </message>
   </context>
   <context>
@@ -2631,12 +2649,12 @@ This option may be useful for some desktop environments without tray support.</s
       <translation>检查已跳过</translation>
     </message>
     <message>
-      <source>V2Ray core executable not found.</source>
-      <translation>找不到 V2Ray 核心可执行文件。</translation>
+      <source>Proxy core executable not found.</source>
+      <translation>找不到代理核心可执行文件。</translation>
     </message>
     <message>
-      <source>V2Ray core file cannot be opened, please ensure there&apos;s a file instead of a folder.</source>
-      <translation>V2Ray 核心文件无法打开，请确保路径指向文件而不是文件夹。</translation>
+      <source>Cannot open the proxy core. Select a readable executable file.</source>
+      <translation>无法打开代理核心。请选择可读取的可执行文件。</translation>
     </message>
     <message>
       <source>V2Ray core is incompatible with your platform.<byte value="xd"/>
@@ -2647,8 +2665,8 @@ Maybe you have downloaded the wrong core?</source>
 你可能下载了错误的核心？</translation>
     </message>
     <message>
-      <source>V2Ray assets path is not valid.</source>
-      <translation>V2Ray 资源路径无效。</translation>
+      <source>The core assets directory must contain geoip.dat and geosite.dat.</source>
+      <translation>核心资源目录必须包含 geoip.dat 和 geosite.dat。</translation>
     </message>
     <message>
       <source>No geoip.dat in assets path.</source>
@@ -2671,8 +2689,8 @@ Maybe you have downloaded the wrong core?</source>
       <translation>配置错误</translation>
     </message>
     <message>
-      <source>Invalid V2Ray Instance Status.</source>
-      <translation>无效的 V2Ray 实例状态。</translation>
+      <source>The proxy core is already running.</source>
+      <translation>代理核心正在运行。</translation>
     </message>
     <message>
       <source>Core file not executable.</source>
@@ -2681,6 +2699,38 @@ Maybe you have downloaded the wrong core?</source>
     <message>
       <source>V2Ray kernel failed to start: </source>
       <translation>V2Ray 内核启动失败：</translation>
+    </message>
+    <message>
+      <source>Select the proxy core executable, not Qv2ray or v2ctl.</source>
+      <translation>Qv2ray 和 v2ctl 不能用作代理核心。请选择 Xray 或 V2Ray 可执行文件。</translation>
+    </message>
+    <message>
+      <source>Could not launch the core configuration check: %1</source>
+      <translation>无法启动核心配置检查。%1</translation>
+    </message>
+    <message>
+      <source>The core configuration check timed out.</source>
+      <translation>核心配置检查超时。</translation>
+    </message>
+    <message>
+      <source>%1 rejected the configuration (exit code %2).</source>
+      <translation>%1 未通过配置检查（退出码 %2）。</translation>
+    </message>
+    <message>
+      <source>The proxy core stopped unexpectedly.</source>
+      <translation>代理核心意外退出。</translation>
+    </message>
+    <message>
+      <source>Could not write the generated core configuration.</source>
+      <translation>无法写入生成的核心配置。</translation>
+    </message>
+    <message>
+      <source>Could not start the proxy core: %1</source>
+      <translation>代理核心启动失败。%1</translation>
+    </message>
+    <message>
+      <source>Could not start the core: %1</source>
+      <translation>无法启动代理核心。%1</translation>
     </message>
   </context>
   <context>
@@ -3356,6 +3406,10 @@ Maybe you have downloaded the wrong core?</source>
       <source>TCP Keepalive Interval</source>
       <translation>TCP保留存活间隔</translation>
     </message>
+    <message>
+      <source>Incompatible stream settings</source>
+      <translation>传输设置与代理核心不兼容</translation>
+    </message>
   </context>
   <context>
     <name>w_GroupManager</name>
@@ -3951,6 +4005,92 @@ Maybe you have downloaded the wrong core?</source>
     <message>
       <source>One SHA-256 per line. eg: 50c393f158c3de2db92fa9661bfb00eda5b67c3a777c88524ed3417509631625 6e6ed938298daf79a0173ebca30521a72ab07a9f535bfd6b178e0fc39dff2f4d b635d5701f7b12310fa94fae8040d3fc816a4dc2f0682a14ed4103aae39c0bd6 </source>
       <translation>每行一个 SHA-256 ，例如: 50c393f158c3de2db92fa9661bfb00eda5b67c3a777c88524ed3417509631625 6e6ed938298daf79a0173ebca30521a72ab07a9f535bfd6b178e0fc39dff2f4d b635d5701f7b12310fa94fae8040d3fc816a4dc2f0682a14ed4103aae39c0bd6 </translation>
+    </message>
+  </context>
+  <context>
+    <name>KernelProfile</name>
+    <message>
+      <source>Could not launch the core: %1</source>
+      <translation>无法启动代理核心。%1</translation>
+    </message>
+    <message>
+      <source>The core version check timed out.</source>
+      <translation>核心版本检查超时，请确认所选程序可以正常执行。</translation>
+    </message>
+    <message>
+      <source>The core crashed during its version check.</source>
+      <translation>代理核心在检查版本时意外退出。</translation>
+    </message>
+    <message>
+      <source>The core version check failed (exit code %1).</source>
+      <translation>核心版本检查失败（退出码 %1）。</translation>
+    </message>
+    <message>
+      <source>Could not identify the executable. Select Xray or V2Ray 4/5.</source>
+      <translation>无法识别核心版本。请选择 Xray 或 V2Ray 4、5 的可执行文件。</translation>
+    </message>
+    <message>
+      <source>This Xray version does not support the %1 transport. Use a matching server profile or select a compatible core.</source>
+      <translation>此版本的 Xray 不支持 %1 传输。请核对服务端配置，或选择兼容的代理核心。</translation>
+    </message>
+    <message>
+      <source>This Xray version no longer supports legacy XTLS. Use a matching TLS or REALITY profile, or select a compatible core.</source>
+      <translation>此版本的 Xray 不再支持旧版 XTLS。请使用与服务端匹配的 TLS 或 REALITY 配置，或选择兼容的代理核心。</translation>
+    </message>
+    <message>
+      <source>This Xray version does not support allowInsecure. Enable certificate verification and check the server name.</source>
+      <translation>此版本的 Xray 不支持 allowInsecure。请取消勾选「允许不安全的证书」，并核对服务器名称。</translation>
+    </message>
+    <message>
+      <source>V2Ray 4.27 does not support the %1 transport. Select a compatible core.</source>
+      <translation>V2Ray 4.27 不支持 %1 传输，请选择兼容的代理核心。</translation>
+    </message>
+  </context>
+  <context>
+    <name>TunProfile</name>
+    <message>
+      <source>TUN requires a supported simple VMess profile</source>
+      <translation>TUN 仅支持简单 VMess 节点。请检查协议和高级选项，或使用普通代理。</translation>
+    </message>
+    <message>
+      <source>TUN requires one VMess outbound</source>
+      <translation>TUN 需要且仅支持一个 VMess 出站，请检查所选节点。</translation>
+    </message>
+    <message>
+      <source>TUN requires the global forward proxy to be disabled for the selected VMess connection</source>
+      <translation>此 VMess 节点启用了全局前置代理。使用 TUN 前，请在节点编辑器中关闭前置代理。</translation>
+    </message>
+    <message>
+      <source>Invalid global forward proxy flag in the selected VMess connection</source>
+      <translation>此 VMess 节点的全局前置代理开关无效，请检查节点配置。</translation>
+    </message>
+    <message>
+      <source>TUN requires mux to be disabled for the selected VMess connection</source>
+      <translation>此 VMess 节点启用了多路复用（Mux）。使用 TUN 前，请在节点编辑器中关闭多路复用。</translation>
+    </message>
+    <message>
+      <source>TUN requires the default outbound bind address (sendThrough) for this connection</source>
+      <translation>此节点指定了出站绑定地址（sendThrough）。使用 TUN 前，请将其恢复为默认值。</translation>
+    </message>
+    <message>
+      <source>TUN requires one VMess server and one user</source>
+      <translation>TUN 仅支持一个 VMess 服务器和一个用户。</translation>
+    </message>
+    <message>
+      <source>TUN requires a VMess AEAD user with a UUID</source>
+      <translation>TUN 需要 VMess AEAD 节点，用户 ID 须为 UUID，alterId 须为 0。</translation>
+    </message>
+    <message>
+      <source>TUN supports VMess over TCP, WebSocket or gRPC</source>
+      <translation>TUN 仅支持通过 TCP、WebSocket 或 gRPC 传输的 VMess 节点。</translation>
+    </message>
+    <message>
+      <source>TUN supports VMess with standard TLS or without transport encryption</source>
+      <translation>TUN 仅支持使用标准 TLS 或未启用传输层加密的 VMess 节点。</translation>
+    </message>
+    <message>
+      <source>Custom TLS trust settings are unsupported for TUN</source>
+      <translation>TUN 不支持自定义 TLS 信任设置，请检查证书和系统根证书选项。</translation>
     </message>
   </context>
 </TS>

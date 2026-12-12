@@ -42,7 +42,7 @@ It cannot be a private address.</string>
      <item>
       <widget class="QLineEdit" name="dnsTagTxt">
        <property name="toolTip">
-        <string>(V2Ray 4.13+) The query traffic sent by this DNS, except for localhost and DOHL modes, will carry this identifier, which can be matched with inboundTag in the route.</string>
+        <string>DNS queries carry this tag for inboundTag routing rules, except in localhost and DOHL modes.</string>
        </property>
       </widget>
      </item>
@@ -205,8 +205,7 @@ It cannot be a private address.</string>
                <item>
                 <widget class="QSpinBox" name="serverPortSB">
                  <property name="toolTip">
-                  <string>Port for DNS server. Normally it's 53.
-This entry is ignored by V2Ray core when using DoH servers.</string>
+                  <string>DNS server port, typically 53. DoH ignores this field.</string>
                  </property>
                  <property name="buttonSymbols">
                   <enum>QAbstractSpinBox::NoButtons</enum>

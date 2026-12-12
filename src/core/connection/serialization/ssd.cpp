@@ -112,7 +112,7 @@ namespace Qv2ray::core::connection::serialization
             // TODO: more checks, including all algorithms
             if (encryption.toLower() == "rc4-md5")
             {
-                *logList << QObject::tr("Invalid ssd link: rc4-md5 encryption is not supported by v2ray-core");
+                *logList << QObject::tr("This SSD link uses unsupported RC4-MD5 encryption.");
                 return {};
             }
 

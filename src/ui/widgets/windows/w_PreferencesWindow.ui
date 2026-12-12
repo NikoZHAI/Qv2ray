@@ -697,7 +697,7 @@ Qv2ray will give a more accurate latency value if Enabled, but makes it easy to 
        <item>
         <widget class="QGroupBox" name="vcoresettingsGroupBox">
          <property name="title">
-          <string>V2Ray Core Settings</string>
+          <string>Proxy Core Settings</string>
          </property>
          <layout class="QFormLayout" name="formLayout_10">
           <item row="0" column="0">
@@ -754,7 +754,7 @@ Qv2ray will give a more accurate latency value if Enabled, but makes it easy to 
           <item row="1" column="0">
            <widget class="QLabel" name="label_46">
             <property name="text">
-             <string>V2Ray Core Executable Path</string>
+             <string>Core Executable Path</string>
             </property>
             <property name="textFormat">
              <enum>Qt::PlainText</enum>
@@ -782,7 +782,7 @@ Qv2ray will give a more accurate latency value if Enabled, but makes it easy to 
           <item row="2" column="0">
            <widget class="QLabel" name="label_15">
             <property name="text">
-             <string>V2Ray Assets Directory</string>
+             <string>Core Assets Directory</string>
             </property>
             <property name="textFormat">
              <enum>Qt::PlainText</enum>
@@ -803,10 +803,23 @@ Qv2ray will give a more accurate latency value if Enabled, but makes it easy to 
             </item>
            </layout>
           </item>
+          <item row="9" column="0" colspan="2">
+           <widget class="QLabel" name="aioCoreHint">
+            <property name="visible">
+             <bool>false</bool>
+            </property>
+            <property name="text">
+             <string>These paths apply to ordinary proxy connections. TUN always uses the bundled Xray.</string>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
           <item row="7" column="0" colspan="2">
            <widget class="QPushButton" name="checkVCoreSettings">
             <property name="text">
-             <string>Check V2Ray Core Settings</string>
+             <string>Check Proxy Core Settings</string>
             </property>
            </widget>
           </item>
@@ -820,7 +833,7 @@ Qv2ray will give a more accurate latency value if Enabled, but makes it easy to 
           <item row="3" column="0">
            <widget class="QLabel" name="label_68">
             <property name="text">
-             <string>V2Ray API Subsystem</string>
+             <string>Core Statistics API</string>
             </property>
             <property name="textFormat">
              <enum>Qt::PlainText</enum>
@@ -837,7 +850,7 @@ Qv2ray will give a more accurate latency value if Enabled, but makes it easy to 
           <item row="4" column="0">
            <widget class="QLabel" name="label_8">
             <property name="text">
-             <string>V2Ray API Port</string>
+             <string>Core API Port</string>
             </property>
             <property name="textFormat">
              <enum>Qt::PlainText</enum>
@@ -866,7 +879,7 @@ Qv2ray will give a more accurate latency value if Enabled, but makes it easy to 
           <item row="5" column="0">
            <widget class="QLabel" name="label_37">
             <property name="text">
-             <string>Outbound Statistics (V2Ray Core v4.26+)</string>
+             <string>Outbound Statistics</string>
             </property>
            </widget>
           </item>
@@ -909,7 +922,7 @@ Qv2ray will give a more accurate latency value if Enabled, but makes it easy to 
           <item row="0" column="0" colspan="2">
            <widget class="QLabel" name="label_62">
             <property name="text">
-             <string>Enabling V2Ray Integration will allow the kernel benefit from the V2Ray routing engine.</string>
+             <string>Route plugin traffic through the selected proxy core.</string>
             </property>
             <property name="textFormat">
              <enum>Qt::PlainText</enum>
@@ -919,7 +932,7 @@ Qv2ray will give a more accurate latency value if Enabled, but makes it easy to 
           <item row="2" column="0">
            <widget class="QLabel" name="label_57">
             <property name="text">
-             <string>V2Ray Integration</string>
+             <string>Use Core Routing</string>
             </property>
             <property name="textFormat">
              <enum>Qt::PlainText</enum>
@@ -977,7 +990,7 @@ Custom DNS Settings</string>
           <item row="1" column="0" colspan="2">
            <widget class="QLabel" name="label_64">
             <property name="text">
-             <string>Only V2Ray Core v4.21+ is supported.</string>
+             <string>Supports Xray and V2Ray 4.21 or later.</string>
             </property>
             <property name="textFormat">
              <enum>Qt::PlainText</enum>
@@ -1883,7 +1896,7 @@ Custom DNS Settings</string>
           <item row="4" column="0">
            <widget class="QLabel" name="label_75">
             <property name="text">
-             <string>Use V2Ray DNS for Direct Connection</string>
+             <string>Use Core DNS for Direct Connections</string>
             </property>
             <property name="textFormat">
              <enum>Qt::PlainText</enum>

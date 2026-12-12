@@ -371,14 +371,12 @@ It cannot be a private address.</source>
 プライベートアドレスにすることはできません。</translation>
     </message>
     <message>
-      <source>(V2Ray 4.13+) The query traffic sent by this DNS, except for localhost and DOHL modes, will carry this identifier, which can be matched with inboundTag in the route.</source>
-      <translation>(V2Ray 4.13+) このDNSによって送信される問い合わせトラフィックは、localhostとDOHLモードを除いて、この識別子を持ち、ルート内のinboundTagと照合することができます。</translation>
+      <source>DNS queries carry this tag for inboundTag routing rules, except in localhost and DOHL modes.</source>
+      <translation>localhost および DOHL モードを除き、DNS クエリにはルーティング規則の inboundTag で照合できるタグが付きます。</translation>
     </message>
     <message>
-      <source>Port for DNS server. Normally it&apos;s 53.
-This entry is ignored by V2Ray core when using DoH servers.</source>
-      <translation>DNSサーバーのポート。通常は53です。
-このエントリはDoHサーバを使用する場合、V2Rayコアでは無視されます。</translation>
+      <source>DNS server port, typically 53. DoH ignores this field.</source>
+      <translation>DNS サーバーのポートは通常 53 です。DoH では無視されます。</translation>
     </message>
     <message>
       <source>Disable Cache</source>
@@ -1791,56 +1789,56 @@ If your V2Ray core filename happened to be &apos;qv2ray&apos;-something, you are
       <translation>適応ダークトレイのテーマ</translation>
     </message>
     <message>
-      <source>V2Ray Core Settings</source>
-      <translation>V2Rayコア設定</translation>
+      <source>Proxy Core Settings</source>
+      <translation>プロキシコア設定</translation>
     </message>
     <message>
-      <source>V2Ray Core Executable Path</source>
-      <translation>V2Ray コアのパス</translation>
+      <source>Core Executable Path</source>
+      <translation>コア実行ファイルのパス</translation>
     </message>
     <message>
-      <source>V2Ray Assets Directory</source>
-      <translation>V2Ray アセットフォルダー</translation>
+      <source>Core Assets Directory</source>
+      <translation>コアのリソースディレクトリ</translation>
     </message>
     <message>
-      <source>Check V2Ray Core Settings</source>
-      <translation>V2Rayコア設定を確認する</translation>
+      <source>Check Proxy Core Settings</source>
+      <translation>プロキシコア設定を確認</translation>
     </message>
     <message>
-      <source>V2Ray API Subsystem</source>
-      <translation>V2Ray APIサブシステム</translation>
+      <source>Core Statistics API</source>
+      <translation>コアの統計 API</translation>
     </message>
     <message>
-      <source>V2Ray API Port</source>
-      <translation>V2Ray APIポート</translation>
+      <source>Core API Port</source>
+      <translation>コア API ポート</translation>
     </message>
     <message>
-      <source>Outbound Statistics (V2Ray Core v4.26+)</source>
-      <translation>アウトバウンド統計（V2Rayコアv4.26以降）</translation>
+      <source>Outbound Statistics</source>
+      <translation>アウトバウンド別の統計</translation>
     </message>
     <message>
-      <source>Enabling V2Ray Integration will allow the kernel benefit from the V2Ray routing engine.</source>
-      <translation>V2Ray統合を有効にすると、カーネルはV2Rayルーティングエンジンの恩恵を受けることができます。</translation>
+      <source>Route plugin traffic through the selected proxy core.</source>
+      <translation>選択したプロキシコアのルーティング規則をプラグインの通信に適用します。</translation>
     </message>
     <message>
-      <source>V2Ray Integration</source>
-      <translation>V2Rayの統合</translation>
+      <source>Use Core Routing</source>
+      <translation>コアのルーティングを使用</translation>
     </message>
     <message>
-      <source>Only V2Ray Core v4.21+ is supported.</source>
-      <translation>V2Rayコアv4.21以降のみ対応しています。</translation>
+      <source>Supports Xray and V2Ray 4.21 or later.</source>
+      <translation>Xray と V2Ray 4.21 以降に対応しています。</translation>
     </message>
     <message>
-      <source>Use V2Ray DNS for Direct Connection</source>
-      <translation>フリーダムアウトバウンドにはV2Ray DNSを使用</translation>
+      <source>Use Core DNS for Direct Connections</source>
+      <translation>直接接続にコアの DNS を使用</translation>
     </message>
     <message>
-      <source>Open V2Ray assets folder</source>
-      <translation>V2Rayアセットフォルダーを開く</translation>
+      <source>Select Core Assets Directory</source>
+      <translation>コアのリソースディレクトリを選択</translation>
     </message>
     <message>
-      <source>Open V2Ray core file</source>
-      <translation>V2Rayコアファイルを開く</translation>
+      <source>Select Xray or V2Ray Executable</source>
+      <translation>Xray または V2Ray の実行ファイルを選択</translation>
     </message>
     <message>
       <source>V2Ray path configuration check passed.</source>
@@ -2064,8 +2062,8 @@ This option may be useful for some desktop environments without tray support.</s
       <translation>Qv2rayを終了</translation>
     </message>
     <message>
-      <source>Qv2ray - A cross-platform Qt frontend for V2Ray.</source>
-      <translation>Qv2ray - V2Ray用のクロスプラットフォームQtフロントエンド。</translation>
+      <source>Qv2ray - A cross-platform Qt frontend for Xray and V2Ray.</source>
+      <translation>Qv2ray - Xray と V2Ray 向けのクロスプラットフォーム Qt フロントエンド。</translation>
     </message>
     <message>
       <source>DNS not resolved</source>
@@ -2196,8 +2194,8 @@ This option may be useful for some desktop environments without tray support.</s
       <translation>無効な ssd リンクです: json parse: </translation>
     </message>
     <message>
-      <source>Invalid ssd link: rc4-md5 encryption is not supported by v2ray-core</source>
-      <translation>無効な ssd リンクです: v2ray-core では、rc4-md5 暗号化はサポートされていません</translation>
+      <source>This SSD link uses unsupported RC4-MD5 encryption.</source>
+      <translation>この SSD リンクの RC4-MD5 暗号化はサポートされていません。</translation>
     </message>
     <message>
       <source>VMess string should start with &apos;vmess://&apos;</source>
@@ -2360,8 +2358,8 @@ This option may be useful for some desktop environments without tray support.</s
       <translation>今後、削除またはプラグインとして提供される予定です。</translation>
     </message>
     <message>
-      <source>PAC will still work currently, but please switch to the V2Ray built-in routing as soon as possible.</source>
-      <translation>PACは現在も動作しますが、できるだけ早くV2Ray内蔵ルーティングに切り替えてください。</translation>
+      <source>PAC still works. Please switch to the proxy core’s built-in routing.</source>
+      <translation>現在 PAC を使用できますが、プロキシコアの組み込みルーティングへの移行をお勧めします。</translation>
     </message>
     <message>
       <source>Configuration Upgrade Failed</source>
@@ -2548,8 +2546,8 @@ This option may be useful for some desktop environments without tray support.</s
   <context>
     <name>Qv2ray::core::kernel::APIWorker</name>
     <message>
-      <source>Failed to get statistics data, please check if V2Ray is running properly</source>
-      <translation>統計データの取得に失敗しました。V2Rayが正しく実行されているか確認してください。</translation>
+      <source>Cannot read traffic statistics. Check the proxy core and its API port.</source>
+      <translation>通信統計を取得できません。プロキシコアと API ポートを確認してください。</translation>
     </message>
   </context>
   <context>
@@ -2567,12 +2565,12 @@ This option may be useful for some desktop environments without tray support.</s
       <translation>チェックがスキップされました</translation>
     </message>
     <message>
-      <source>V2Ray core executable not found.</source>
-      <translation>V2Ray コアの実行可能ファイルが見つかりません。</translation>
+      <source>Proxy core executable not found.</source>
+      <translation>プロキシコアの実行ファイルが見つかりません。</translation>
     </message>
     <message>
-      <source>V2Ray core file cannot be opened, please ensure there&apos;s a file instead of a folder.</source>
-      <translation>V2Ray コアファイルを開くことができません。フォルダの代わりに&apos;s ファイルを確認してください。</translation>
+      <source>Cannot open the proxy core. Select a readable executable file.</source>
+      <translation>プロキシコアを開けません。読み取り可能な実行ファイルを選択してください。</translation>
     </message>
     <message>
       <source>V2Ray core is incompatible with your platform.<byte value="xd"/>
@@ -2583,8 +2581,8 @@ Maybe you have downloaded the wrong core?</source>
 間違ったコアをダウンロードしたのではないでしょうか。</translation>
     </message>
     <message>
-      <source>V2Ray assets path is not valid.</source>
-      <translation>V2Rayアセットパスが有効ではありません。</translation>
+      <source>The core assets directory must contain geoip.dat and geosite.dat.</source>
+      <translation>コアのリソースディレクトリには geoip.dat と geosite.dat が必要です。</translation>
     </message>
     <message>
       <source>No geoip.dat in assets path.</source>
@@ -2607,8 +2605,8 @@ Maybe you have downloaded the wrong core?</source>
       <translation>コンフィギュレーションエラー</translation>
     </message>
     <message>
-      <source>Invalid V2Ray Instance Status.</source>
-      <translation>無効なV2Rayインスタンスステータスです。</translation>
+      <source>The proxy core is already running.</source>
+      <translation>プロキシコアは既に実行中です。</translation>
     </message>
     <message>
       <source>Core file not executable.</source>

@@ -365,12 +365,11 @@ It cannot be a private address.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>(V2Ray 4.13+) The query traffic sent by this DNS, except for localhost and DOHL modes, will carry this identifier, which can be matched with inboundTag in the route.</source>
+        <source>DNS queries carry this tag for inboundTag routing rules, except in localhost and DOHL modes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Port for DNS server. Normally it&apos;s 53.
-This entry is ignored by V2Ray core when using DoH servers.</source>
+        <source>DNS server port, typically 53. DoH ignores this field.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1774,55 +1773,55 @@ If your V2Ray core filename happened to be &apos;qv2ray&apos;-something, you are
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>V2Ray Core Settings</source>
+        <source>Proxy Core Settings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>V2Ray Core Executable Path</source>
+        <source>Core Executable Path</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>V2Ray Assets Directory</source>
+        <source>Core Assets Directory</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Check V2Ray Core Settings</source>
+        <source>Check Proxy Core Settings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>V2Ray API Subsystem</source>
+        <source>Core Statistics API</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>V2Ray API Port</source>
+        <source>Core API Port</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Outbound Statistics (V2Ray Core v4.26+)</source>
+        <source>Outbound Statistics</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Enabling V2Ray Integration will allow the kernel benefit from the V2Ray routing engine.</source>
+        <source>Route plugin traffic through the selected proxy core.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>V2Ray Integration</source>
+        <source>Use Core Routing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Only V2Ray Core v4.21+ is supported.</source>
+        <source>Supports Xray and V2Ray 4.21 or later.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Use V2Ray DNS for Direct Connection</source>
+        <source>Use Core DNS for Direct Connections</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Open V2Ray assets folder</source>
+        <source>Select Core Assets Directory</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Open V2Ray core file</source>
+        <source>Select Xray or V2Ray Executable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1995,6 +1994,26 @@ Qv2ray will give a more accurate latency value if Enabled, but makes it easy to 
 This option may be useful for some desktop environments without tray support.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>These paths apply to ordinary proxy connections. TUN always uses the bundled Xray.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Leave blank to use the bundled Xray</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Leave blank to use the bundled rule data</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Checking core…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Core and asset paths are valid. Detected %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>QObject</name>
@@ -2043,7 +2062,7 @@ This option may be useful for some desktop environments without tray support.</s
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Qv2ray - A cross-platform Qt frontend for V2Ray.</source>
+        <source>Qv2ray - A cross-platform Qt frontend for Xray and V2Ray.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2175,7 +2194,7 @@ This option may be useful for some desktop environments without tray support.</s
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Invalid ssd link: rc4-md5 encryption is not supported by v2ray-core</source>
+        <source>This SSD link uses unsupported RC4-MD5 encryption.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2339,7 +2358,7 @@ This option may be useful for some desktop environments without tray support.</s
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>PAC will still work currently, but please switch to the V2Ray built-in routing as soon as possible.</source>
+        <source>PAC still works. Please switch to the proxy core’s built-in routing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2530,7 +2549,7 @@ This option may be useful for some desktop environments without tray support.</s
 <context>
     <name>Qv2ray::core::kernel::APIWorker</name>
     <message>
-        <source>Failed to get statistics data, please check if V2Ray is running properly</source>
+        <source>Cannot read traffic statistics. Check the proxy core and its API port.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -2549,11 +2568,11 @@ This option may be useful for some desktop environments without tray support.</s
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>V2Ray core executable not found.</source>
+        <source>Proxy core executable not found.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>V2Ray core file cannot be opened, please ensure there&apos;s a file instead of a folder.</source>
+        <source>Cannot open the proxy core. Select a readable executable file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2563,7 +2582,7 @@ Maybe you have downloaded the wrong core?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>V2Ray assets path is not valid.</source>
+        <source>The core assets directory must contain geoip.dat and geosite.dat.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2587,7 +2606,7 @@ Maybe you have downloaded the wrong core?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Invalid V2Ray Instance Status.</source>
+        <source>The proxy core is already running.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2596,6 +2615,38 @@ Maybe you have downloaded the wrong core?</source>
     </message>
     <message>
         <source>V2Ray kernel failed to start: </source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select the proxy core executable, not Qv2ray or v2ctl.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not launch the core configuration check: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The core configuration check timed out.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 rejected the configuration (exit code %2).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The proxy core stopped unexpectedly.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not write the generated core configuration.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not start the proxy core: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not start the core: %1</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -3271,6 +3322,10 @@ Maybe you have downloaded the wrong core?</source>
         <source>TCP Keepalive Interval</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Incompatible stream settings</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>w_GroupManager</name>
@@ -3861,6 +3916,92 @@ Maybe you have downloaded the wrong core?</source>
     </message>
     <message>
         <source>One SHA-256 per line. eg: 50c393f158c3de2db92fa9661bfb00eda5b67c3a777c88524ed3417509631625 6e6ed938298daf79a0173ebca30521a72ab07a9f535bfd6b178e0fc39dff2f4d b635d5701f7b12310fa94fae8040d3fc816a4dc2f0682a14ed4103aae39c0bd6 </source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>KernelProfile</name>
+    <message>
+        <source>Could not launch the core: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The core version check timed out.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The core crashed during its version check.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The core version check failed (exit code %1).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not identify the executable. Select Xray or V2Ray 4/5.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This Xray version does not support the %1 transport. Use a matching server profile or select a compatible core.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This Xray version no longer supports legacy XTLS. Use a matching TLS or REALITY profile, or select a compatible core.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This Xray version does not support allowInsecure. Enable certificate verification and check the server name.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>V2Ray 4.27 does not support the %1 transport. Select a compatible core.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>TunProfile</name>
+    <message>
+        <source>TUN requires a supported simple VMess profile</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>TUN requires one VMess outbound</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>TUN requires the global forward proxy to be disabled for the selected VMess connection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid global forward proxy flag in the selected VMess connection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>TUN requires mux to be disabled for the selected VMess connection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>TUN requires the default outbound bind address (sendThrough) for this connection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>TUN requires one VMess server and one user</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>TUN requires a VMess AEAD user with a UUID</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>TUN supports VMess over TCP, WebSocket or gRPC</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>TUN supports VMess with standard TLS or without transport encryption</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Custom TLS trust settings are unsupported for TUN</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

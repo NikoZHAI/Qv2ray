@@ -28,6 +28,29 @@ namespace Qv2ray::platforms::macos
         constexpr int protocolVersion = 2;
         constexpr auto maximumMessageSize = 64 * 1024;
 
+        QString profileMessage(const QString &message)
+        {
+            // The daemon sends fixed, credential-free validation messages.
+            // Preserve diagnostics from other service versions verbatim.
+            static const char *const known[] = {
+                QT_TRANSLATE_NOOP("TunProfile", "TUN requires a supported simple VMess profile"),
+                QT_TRANSLATE_NOOP("TunProfile", "TUN requires one VMess outbound"),
+                QT_TRANSLATE_NOOP("TunProfile", "TUN requires the global forward proxy to be disabled for the selected VMess connection"),
+                QT_TRANSLATE_NOOP("TunProfile", "Invalid global forward proxy flag in the selected VMess connection"),
+                QT_TRANSLATE_NOOP("TunProfile", "TUN requires mux to be disabled for the selected VMess connection"),
+                QT_TRANSLATE_NOOP("TunProfile", "TUN requires the default outbound bind address (sendThrough) for this connection"),
+                QT_TRANSLATE_NOOP("TunProfile", "TUN requires one VMess server and one user"),
+                QT_TRANSLATE_NOOP("TunProfile", "TUN requires a VMess AEAD user with a UUID"),
+                QT_TRANSLATE_NOOP("TunProfile", "TUN supports VMess over TCP, WebSocket or gRPC"),
+                QT_TRANSLATE_NOOP("TunProfile", "TUN supports VMess with standard TLS or without transport encryption"),
+                QT_TRANSLATE_NOOP("TunProfile", "Custom TLS trust settings are unsupported for TUN"),
+            };
+            for (const auto *text : known)
+                if (message == QLatin1String(text))
+                    return QCoreApplication::translate("TunProfile", text);
+            return message;
+        }
+
         QString installMessage()
         {
             QFile receipt("/Library/PrivilegedHelperTools/org.qv2ray.aio/install.json");
@@ -321,7 +344,7 @@ namespace Qv2ray::platforms::macos
             base::ConnectionId{ status.value("connectionId").toString("null") },
             base::GroupId{ status.value("groupId").toString("null") },
         };
-        auto detail = status.value("message").toString();
+        auto detail = profileMessage(status.value("message").toString());
         if (IsQvAio())
         {
             QFile version(QCoreApplication::applicationDirPath() + "/../Resources/aio-build");
@@ -358,7 +381,7 @@ namespace Qv2ray::platforms::macos
             emit StatusChanged();
         if (polling && compatibleService && response.contains("monitor"))
             ReadMonitor(response.value("monitor").toObject());
-        const auto error = response.value("error").toString();
+        const auto error = profileMessage(response.value("error").toString());
         if (!error.isEmpty() && !polling)
         {
             // A rejected preflight can keep the previous node online.
