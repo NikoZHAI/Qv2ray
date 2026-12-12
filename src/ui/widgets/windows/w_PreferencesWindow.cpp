@@ -18,9 +18,11 @@
 #include <QCompleter>
 #include <QDesktopServices>
 #include <QFileDialog>
+#include <QFutureWatcher>
 #include <QHostInfo>
 #include <QInputDialog>
 #include <QMessageBox>
+#include <QtConcurrentRun>
 
 using Qv2ray::common::validation::IsIPv4Address;
 using Qv2ray::common::validation::IsIPv6Address;
@@ -775,45 +777,30 @@ void PreferencesWindow::on_checkVCoreSettings_clicked()
     }
 #endif
 
-#if QV2RAY_FEATURE(kernel_check_filename)
-    // prevent some bullshit situations.
-    if (const auto vCorePathSmallCased = vcorePath.toLower(); vCorePathSmallCased.endsWith("qv2ray") || vCorePathSmallCased.endsWith("qv2ray.exe"))
+    if (const auto error = V2RayKernelInstance::CheckKernelFiles(vcorePath, vAssetsPath))
     {
-        const auto content = tr("You may be about to set V2Ray core incorrectly to Qv2ray itself, which is absolutely not correct.\r\n"
-                                "This won't trigger a fork bomb, however, since Qv2ray works in singleton mode.\r\n"
-                                "If your V2Ray core filename happened to be 'qv2ray'-something, you are totally free to ignore this warning.");
-        QvMessageBoxWarn(this, tr("Watch Out!"), content);
+        QvMessageBoxWarn(this, tr("Proxy Core Settings"), *error);
+        return;
     }
-#if !defined(QV2RAY_USE_V5_CORE)
-    else if (vCorePathSmallCased.endsWith("v2ctl") || vCorePathSmallCased.endsWith("v2ctl.exe"))
-    {
-        const auto content = tr("You may be about to set V2Ray core incorrectly to V2Ray Control executable, which is absolutely not correct.\r\n"
-                                "The filename of V2Ray core is usually 'v2ray' or 'v2ray.exe'. Make sure to choose it wisely.\r\n"
-                                "If you insist to proceed, we're not providing with any support.");
-        QvMessageBoxWarn(this, tr("Watch Out!"), content);
-    }
-#endif
-#endif
 
-    if (const auto &&[result, msg] = V2RayKernelInstance::ValidateKernel(vcorePath, vAssetsPath); !result)
-    {
-        QvMessageBoxWarn(this, tr("V2Ray Core Settings"), *msg);
-    }
-#if QV2RAY_FEATURE(kernel_check_output)
-    else if (!msg->toLower().contains("v2ray") && !msg->toLower().contains("xray"))
-    {
-        const auto content = tr("This does not seem like an output from V2Ray Core.") + NEWLINE +                         //
-                             tr("If you are looking for plugins settings, you should go to plugin settings.") + NEWLINE + //
-                             tr("Output:") + NEWLINE +                                                                    //
-                             NEWLINE + *msg;
-        QvMessageBoxWarn(this, tr("'V2Ray Core' Settings"), content);
-    }
-#endif
-    else
-    {
-        const auto content = tr("V2Ray path configuration check passed.") + NEWLINE + NEWLINE + tr("Current version of V2Ray is: ") + NEWLINE + *msg;
-        QvMessageBoxInfo(this, tr("V2Ray Core Settings"), content);
-    }
+    const auto coreText = vCorePathTxt->text();
+    const auto assetsText = vCoreAssetsPathTxt->text();
+    auto *watcher = new QFutureWatcher<KernelCheck>(this);
+    checkVCoreSettings->setEnabled(false);
+    checkVCoreSettings->setText(tr("Checking core…"));
+    connect(watcher, &QFutureWatcher<KernelCheck>::finished, this, [this, watcher, coreText, assetsText]() {
+        const auto check = watcher->result();
+        watcher->deleteLater();
+        checkVCoreSettings->setEnabled(true);
+        checkVCoreSettings->setText(tr("Check Proxy Core Settings"));
+        if (!isVisible() || coreText != vCorePathTxt->text() || assetsText != vCoreAssetsPathTxt->text())
+            return;
+        if (!check.profile)
+            QvMessageBoxWarn(this, tr("Proxy Core Settings"), check.error);
+        else
+            QvMessageBoxInfo(this, tr("Proxy Core Settings"), tr("Core and asset paths are valid. Detected %1.").arg(check.profile->displayName()));
+    });
+    watcher->setFuture(QtConcurrent::run(ProbeKernel, vcorePath));
 }
 
 void PreferencesWindow::on_httpGroupBox_clicked(bool checked)

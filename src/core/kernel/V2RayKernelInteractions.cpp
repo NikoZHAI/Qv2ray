@@ -1,7 +1,6 @@
 #include "V2RayKernelInteractions.hpp"
 
 #include "APIBackend.hpp"
-#include "KernelProfile.hpp"
 #include "core/connection/ConnectionIO.hpp"
 #include "utils/QvHelpers.hpp"
 
@@ -9,14 +8,6 @@
 
 #define QV2RAY_GENERATED_FILE_PATH (QV2RAY_GENERATED_DIR + "config.gen.json")
 #define QV_MODULE_NAME "V2RayInteraction"
-
-#ifdef QV2RAY_USE_V5_CORE
-#define V2RAY_CORE_VERSION_ARGV "version"
-#define V2RAY_CORE_CONFIG_ARGV "run", "-config"
-#else
-#define V2RAY_CORE_VERSION_ARGV "--version"
-#define V2RAY_CORE_CONFIG_ARGV "--config"
-#endif
 
 namespace Qv2ray::core::kernel
 {
@@ -60,17 +51,20 @@ namespace Qv2ray::core::kernel
     }
 #endif
 
-    std::pair<bool, std::optional<QString>> V2RayKernelInstance::ValidateKernel(const QString &corePath, const QString &assetsPath)
+    std::optional<QString> V2RayKernelInstance::CheckKernelFiles(const QString &corePath, const QString &assetsPath)
     {
         QFile coreFile(corePath);
 
-        if (!coreFile.exists())
-            return { false, tr("V2Ray core executable not found.") };
+        if (corePath.isEmpty() || !coreFile.exists())
+            return tr("V2Ray core executable not found.");
 
-        // Use open() here to prevent `executing` a folder, which may have the
-        // same name as the V2Ray core.
-        if (!coreFile.open(QFile::ReadOnly))
-            return { false, tr("V2Ray core file cannot be opened, please ensure there's a file instead of a folder.") };
+#if QV2RAY_FEATURE(kernel_check_filename)
+        const QFileInfo selected(corePath);
+        if (selected == QFileInfo(QCoreApplication::applicationFilePath()) || selected.baseName().compare("v2ctl", Qt::CaseInsensitive) == 0)
+            return tr("Select the proxy core executable, not Qv2ray or v2ctl.");
+#endif
+        if (!QFileInfo(coreFile).isFile() || !coreFile.open(QFile::ReadOnly))
+            return tr("V2Ray core file cannot be opened, please ensure there's a file instead of a folder.");
 
         coreFile.close();
 
@@ -80,7 +74,7 @@ namespace Qv2ray::core::kernel
         if (err)
         {
             LOG("Core ABI deduction failed: " + *err);
-            return { false, *err };
+            return *err;
         }
         LOG("Core ABI: " + kernel::abi::abiToString(*abi));
 
@@ -98,7 +92,7 @@ namespace Qv2ray::core::kernel
                                     "Expected core ABI is %1, but got actual %2.\r\n"
                                     "Maybe you have downloaded the wrong core?")
                                      .arg(kernel::abi::abiToString(compiledABI), kernel::abi::abiToString(*abi));
-                return { false, msg };
+                return msg;
             }
             case kernel::abi::ABI_MAYBE:
             {
@@ -117,105 +111,78 @@ namespace Qv2ray::core::kernel
         // Check executable permissions.
         const auto [isExecutableOk, strExecutableErr] = CheckAndSetCoreExecutableState(corePath);
         if (!isExecutableOk)
-            return { false, strExecutableErr.value_or("") };
+            return strExecutableErr.value_or("");
 #endif
         //
         // Check file existance.
         // From: https://www.v2fly.org/chapter_02/env.html#asset-location
-        bool hasGeoIP = FileExistsIn(QDir(assetsPath), "geoip.dat");
-        bool hasGeoSite = FileExistsIn(QDir(assetsPath), "geosite.dat");
+        const bool hasGeoIP = !assetsPath.isEmpty() && QFileInfo(QDir(assetsPath), "geoip.dat").isFile();
+        const bool hasGeoSite = !assetsPath.isEmpty() && QFileInfo(QDir(assetsPath), "geosite.dat").isFile();
 
         if (!hasGeoIP && !hasGeoSite)
-            return { false, tr("V2Ray assets path is not valid.") };
+            return tr("V2Ray assets path is not valid.");
 
         if (!hasGeoIP)
-            return { false, tr("No geoip.dat in assets path.") };
+            return tr("No geoip.dat in assets path.");
 
         if (!hasGeoSite)
-            return { false, tr("No geosite.dat in assets path.") };
+            return tr("No geosite.dat in assets path.");
 
-        // Check if V2Ray core returns a version number correctly.
-        QProcess proc;
-#ifdef Q_OS_WIN32
-        // nativeArguments are required for Windows platform, without a
-        // reason...
-        proc.setProcessChannelMode(QProcess::MergedChannels);
-        proc.setProgram(corePath);
-        proc.setNativeArguments(V2RAY_CORE_VERSION_ARGV);
-        proc.start();
-#else
-        proc.start(corePath, { V2RAY_CORE_VERSION_ARGV });
-#endif
-        if (!proc.waitForStarted())
-            return { false, tr("Could not launch the core: %1").arg(proc.errorString()) };
-        if (!proc.waitForFinished())
-        {
-            proc.kill();
-            proc.waitForFinished();
-            return { false, tr("The core version check did not finish.") };
-        }
-        auto exitCode = proc.exitCode();
-
-        if (proc.exitStatus() != QProcess::NormalExit || exitCode != 0)
-            return { false, tr("V2Ray core failed with an exit code: ") + QSTRN(exitCode) };
-
-        const auto output = proc.readAllStandardOutput();
-        LOG("V2Ray output: " + SplitLines(output).join(";"));
-
-        if (SplitLines(output).isEmpty())
-            return { false, tr("V2Ray core returns empty string.") };
-
-        return { true, SplitLines(output).at(0) };
+        return std::nullopt;
     }
 
-    std::optional<QString> V2RayKernelInstance::ValidateConfig(const QString &path, bool *isXray)
+    static QProcessEnvironment kernelEnvironment(const QString &assetsPath)
     {
-        const auto kernelPath = GlobalConfig.kernelConfig.KernelPath();
-        const auto assetsPath = GlobalConfig.kernelConfig.AssetsPath();
-        if (const auto &[result, msg] = ValidateKernel(kernelPath, assetsPath); result)
-        {
-            DEBUG("V2Ray version: " + *msg);
-            // Append assets location env.
-            auto env = QProcessEnvironment::systemEnvironment();
-            env.insert("v2ray.location.asset", assetsPath);
-            env.insert("XRAY_LOCATION_ASSET", assetsPath);
-            //
-            QProcess process;
-            process.setProcessEnvironment(env);
-            DEBUG("Starting V2Ray core with test options");
-            const bool xray = msg->startsWith("Xray ");
-            if (isXray)
-                *isXray = xray;
-            QStringList arguments;
-            if (xray)
-                arguments = QStringList{ "run", "-test", "-c", path };
-            else
-#ifdef QV2RAY_USE_V5_CORE
-                arguments = QStringList{ "test", "-c", path };
-#else
-                arguments = QStringList{ "-test", "-config", path };
-#endif
-            process.start(kernelPath, arguments, QIODevice::ReadWrite | QIODevice::Text);
-            if (!process.waitForStarted())
-                return tr("Could not launch the core configuration check: %1").arg(process.errorString());
-            if (!process.waitForFinished())
-            {
-                process.kill();
-                process.waitForFinished();
-                return tr("The core configuration check timed out.");
-            }
-            if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
-            {
-                return tr("The core rejected the configuration (exit code %1).").arg(process.exitCode());
-            }
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("v2ray.location.asset", assetsPath);
+        env.insert("V2RAY_LOCATION_ASSET", assetsPath);
+        env.insert("XRAY_LOCATION_ASSET", assetsPath);
+        return env;
+    }
 
-            DEBUG("Config file check passed.");
-            return std::nullopt;
-        }
-        else
+    KernelCheck V2RayKernelInstance::CheckConfiguration(const QString &path, const QString &corePath, const QString &assetsPath)
+    {
+        if (const auto error = CheckKernelFiles(corePath, assetsPath))
+            return { {}, *error };
+        const auto check = ProbeKernel(corePath);
+        if (!check.profile)
+            return check;
+
+        QProcess process;
+        process.setProcessEnvironment(kernelEnvironment(assetsPath));
+        process.setStandardInputFile(QProcess::nullDevice());
+        process.start(corePath, check.profile->testArguments(path));
+        if (!process.waitForStarted(3000))
+            return { {}, tr("Could not launch the core configuration check: %1").arg(process.errorString()) };
+        if (!process.waitForFinished(10000))
         {
-            return msg;
+            process.kill();
+            process.waitForFinished(1000);
+            return { {}, tr("The core configuration check timed out.") };
         }
+        if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+        {
+            // Do not display raw process output, which may contain credentials.
+            QFile file(path);
+            if (file.open(QFile::ReadOnly))
+            {
+                const auto root = QJsonDocument::fromJson(file.readAll()).object();
+                const auto issue = ConfigStreamError(check.profile->streamSupport(), root);
+                if (!issue.isEmpty())
+                    return { {}, issue };
+            }
+            return { {}, tr("%1 rejected the configuration (exit code %2).").arg(check.profile->displayName()).arg(process.exitCode()) };
+        }
+        return check;
+    }
+
+    std::optional<QString> V2RayKernelInstance::ValidateConfig(const QString &path)
+    {
+        const auto &kernel = GlobalConfig.kernelConfig;
+        const auto check = CheckConfiguration(path, kernel.KernelPath(), kernel.AssetsPath());
+        if (!check.profile)
+            return check.error;
+        return std::nullopt;
     }
 
     V2RayKernelInstance::V2RayKernelInstance(QObject *parent) : QObject(parent)
@@ -249,27 +216,20 @@ namespace Qv2ray::core::kernel
             return tr("Invalid V2Ray Instance Status.");
         }
 
-        const auto issue = ConfigStreamError(ConfiguredStreamSupport(GlobalConfig.kernelConfig.KernelPath()), root);
-        if (!issue.isEmpty())
-            return issue;
-        const auto json = JsonToString(root);
-        StringToFile(json, QV2RAY_GENERATED_FILE_PATH);
-        //
-        auto filePath = QV2RAY_GENERATED_FILE_PATH;
+        const auto filePath = QV2RAY_GENERATED_FILE_PATH;
+        if (!StringToFile(JsonToString(root), filePath))
+            return tr("Could not write the generated core configuration.");
 
-        bool isXray = false;
-        if (const auto &result = ValidateConfig(filePath, &isXray); result)
-        {
-            kernelStarted = false;
-            return tr("V2Ray kernel failed to start: ") + *result;
-        }
-        auto env = QProcessEnvironment::systemEnvironment();
-        env.insert("v2ray.location.asset", GlobalConfig.kernelConfig.AssetsPath());
-        env.insert("XRAY_LOCATION_ASSET", GlobalConfig.kernelConfig.AssetsPath());
-        vProcess->setProcessEnvironment(env);
-        const auto arguments = isXray ? QStringList{ "run", "-c", filePath } : QStringList{ V2RAY_CORE_CONFIG_ARGV, filePath };
-        vProcess->start(GlobalConfig.kernelConfig.KernelPath(), arguments, QIODevice::ReadWrite | QIODevice::Text);
-        if (!vProcess->waitForStarted())
+        const auto corePath = GlobalConfig.kernelConfig.KernelPath();
+        const auto assetsPath = GlobalConfig.kernelConfig.AssetsPath();
+        const auto check = CheckConfiguration(filePath, corePath, assetsPath);
+        if (!check.profile)
+            return tr("Could not start the proxy core: %1").arg(check.error);
+
+        LOG("Starting " + check.profile->displayName());
+        vProcess->setProcessEnvironment(kernelEnvironment(assetsPath));
+        vProcess->start(corePath, check.profile->runArguments(filePath), QIODevice::ReadWrite | QIODevice::Text);
+        if (!vProcess->waitForStarted(3000))
         {
             const auto error = vProcess->errorString();
             vProcess->kill();

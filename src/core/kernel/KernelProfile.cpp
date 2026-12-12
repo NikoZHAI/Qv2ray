@@ -3,18 +3,124 @@
 #include "base/models/QvSettingsObject.hpp"
 
 #include <QCoreApplication>
+#include <QDateTime>
+#include <QFileInfo>
 #include <QJsonArray>
+#include <QMutex>
+#include <QProcess>
+#include <QRegularExpression>
 
 namespace Qv2ray::core::kernel
 {
+    namespace
+    {
+        // Editor hints only. Never choose launch arguments from a cached result.
+        QMutex hintMutex;
+        struct KernelHint
+        {
+            QString path;
+            QDateTime modified;
+            qint64 size;
+            StreamSupport support;
+        };
+        KernelHint lastHint{};
+    }
+
+    QString KernelProfile::displayName() const
+    {
+        return (kind == Kind::Xray ? QStringLiteral("Xray ") : QStringLiteral("V2Ray ")) + version.toString();
+    }
+
+    StreamSupport KernelProfile::streamSupport() const
+    {
+        if (kind == Kind::Xray && version >= QVersionNumber(26, 11, 9))
+            return StreamSupport::ModernXray;
+        if (kind == Kind::V2Ray4 && version.minorVersion() == 27)
+            return StreamSupport::V2Ray427;
+        return StreamSupport::Unspecified;
+    }
+
+    QStringList KernelProfile::testArguments(const QString &path) const
+    {
+        switch (kind)
+        {
+            case Kind::Xray: return { "run", "-test", "-c", path };
+            case Kind::V2Ray4: return { "-test", "-config", path };
+            case Kind::V2Ray5: return { "test", "-c", path };
+        }
+        return {};
+    }
+
+    QStringList KernelProfile::runArguments(const QString &path) const
+    {
+        switch (kind)
+        {
+            case Kind::Xray: return { "run", "-c", path };
+            case Kind::V2Ray4: return { "--config", path };
+            case Kind::V2Ray5: return { "run", "-config", path };
+        }
+        return {};
+    }
+
+    std::optional<KernelProfile> KernelProfile::parseVersion(const QByteArray &output)
+    {
+        // Accept a version banner, never a usage message mentioning an engine.
+        static const QRegularExpression pattern(QStringLiteral(R"(^(Xray|V2Ray|V2Fly)\s+v?(\d+\.\d+(?:\.\d+)?)(?=[-+\s]|$))"),
+                                                QRegularExpression::CaseInsensitiveOption);
+        const auto match = pattern.match(QString::fromUtf8(output.left(1024)).trimmed());
+        if (!match.hasMatch())
+            return std::nullopt;
+        const auto version = QVersionNumber::fromString(match.captured(2));
+        if (match.captured(1).compare("Xray", Qt::CaseInsensitive) == 0)
+            return KernelProfile{ Kind::Xray, version };
+        if (version.majorVersion() == 4 || version.majorVersion() == 5)
+            return KernelProfile{ version.majorVersion() == 4 ? Kind::V2Ray4 : Kind::V2Ray5, version };
+        return std::nullopt;
+    }
+
+    KernelCheck ProbeKernel(const QString &path)
+    {
+        // With V2Ray 4, "version" can start a regular process reading stdin.
+        // Try its flag first and close stdin on both dialects.
+        for (const auto arg : { "--version", "version" })
+        {
+            QProcess process;
+            process.setStandardInputFile(QProcess::nullDevice());
+            process.start(path, QStringList{ arg });
+            if (!process.waitForStarted(3000))
+                return { {}, QCoreApplication::translate("KernelProfile", "Could not launch the core: %1").arg(process.errorString()) };
+            if (!process.waitForFinished(3000))
+            {
+                process.kill();
+                process.waitForFinished(1000);
+                return { {}, QCoreApplication::translate("KernelProfile", "The core version check timed out.") };
+            }
+            if (process.exitStatus() != QProcess::NormalExit)
+                return { {}, QCoreApplication::translate("KernelProfile", "The core crashed during its version check.") };
+            const auto output = process.readAllStandardOutput();
+            const auto profile = KernelProfile::parseVersion(output.isEmpty() ? process.readAllStandardError() : output);
+            if (!profile)
+                continue;
+            if (process.exitCode() != 0)
+                return { {}, QCoreApplication::translate("KernelProfile", "The core version check failed (exit code %1).").arg(process.exitCode()) };
+            QMutexLocker lock(&hintMutex);
+            const QFileInfo file(path);
+            lastHint = { file.absoluteFilePath(), file.lastModified(), file.size(), profile->streamSupport() };
+            return { profile, {} };
+        }
+        return { {}, QCoreApplication::translate("KernelProfile", "Could not identify the executable. Select Xray or V2Ray 4/5.") };
+    }
+
     StreamSupport ConfiguredStreamSupport(const QString &path)
     {
 #ifdef Q_OS_MACOS
         if (IsQvAio() && path == base::config::Qv2rayConfig_Kernel::BundledAssetsPath() + "/xray")
             return StreamSupport::ModernXray;
-#else
-        Q_UNUSED(path)
 #endif
+        QMutexLocker lock(&hintMutex);
+        const QFileInfo file(path);
+        if (file.absoluteFilePath() == lastHint.path && file.lastModified() == lastHint.modified && file.size() == lastHint.size)
+            return lastHint.support;
         return StreamSupport::Unspecified;
     }
 

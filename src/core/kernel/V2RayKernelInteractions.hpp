@@ -1,5 +1,6 @@
 #pragma once
 #include "base/Qv2rayBase.hpp"
+#include "core/kernel/KernelProfile.hpp"
 #include "core/kernel/QvKernelABIChecker.hpp"
 
 class QProcess;
@@ -22,8 +23,8 @@ namespace Qv2ray::core::kernel
             return kernelStarted;
         }
         //
-        static std::optional<QString> ValidateConfig(const QString &path, bool *isXray = nullptr);
-        static std::pair<bool, std::optional<QString>> ValidateKernel(const QString &vCorePath, const QString &vAssetsPath);
+        static std::optional<QString> ValidateConfig(const QString &path);
+        static std::optional<QString> CheckKernelFiles(const QString &corePath, const QString &assetsPath);
 #if QV2RAY_FEATURE(kernel_check_permission)
         static std::pair<bool, std::optional<QString>> CheckAndSetCoreExecutableState(const QString &vCorePath);
 #endif
@@ -34,6 +35,7 @@ namespace Qv2ray::core::kernel
         void OnNewStatsDataArrived(const QMap<StatisticsType, QvStatsSpeed> &data);
 
       private:
+        static KernelCheck CheckConfiguration(const QString &path, const QString &corePath, const QString &assetsPath);
         APIWorker *apiWorker;
         QProcess *vProcess;
         bool apiEnabled;

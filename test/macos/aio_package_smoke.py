@@ -33,7 +33,7 @@ class Echo(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def smoke(pkg, work, recover=False):
+def smoke(pkg, work, recover=False, external_v2ray=None, legacy_server=False):
     subprocess.run(["/usr/sbin/pkgutil", "--expand-full", pkg, work / "expanded"], check=True)
     archive, = (work / "expanded").rglob("release.tar.gz")
     payload = work / "release"
@@ -57,10 +57,13 @@ def smoke(pkg, work, recover=False):
     (profile / "connections").mkdir(parents=True)
     node_id = str(uuid.uuid4())
     vmess_port, socks_port = free_port(), free_port()
+    kernel = {"enableAPI": False}
+    if external_v2ray:
+        kernel["v2CorePath_macx"] = str(external_v2ray.resolve(strict=True))
     write_json(profile / "Qv2ray.conf", {
         "config_version": 14, "autoStartBehavior": 1,
         "autoStartId": {"connectionId": "test", "groupId": "000000000000" if recover else "local"},
-        "kernelConfig": {"enableAPI": False},
+        "kernelConfig": kernel,
         "inboundConfig": {"useHTTP": False, "socksSettings": {"port": socks_port},
                           "systemProxySettings": {"setSystemProxy": False}},
         "defaultRouteConfig": {"connectionConfig": {"bypassLAN": False, "bypassCN": False, "bypassBT": False}},
@@ -77,16 +80,23 @@ def smoke(pkg, work, recover=False):
     with http.server.HTTPServer(("127.0.0.1", 0), Echo) as echo:
         destination = echo.server_port
         threading.Thread(target=echo.serve_forever, daemon=True).start()
+        server = [core, "run", "-c", work / "node.json"]
+        outbound = {"protocol": "freedom", "settings": {"finalRules": [
+            {"action": "allow", "ip": ["127.0.0.1/32"], "port": str(destination)}, {"action": "block", "delay": 0}
+        ]}}
+        if legacy_server:
+            # Older VMess wire formats cannot authenticate to the bundled Xray.
+            # Pin the test server to the same loopback echo endpoint.
+            server = [external_v2ray, "--config", work / "node.json"]
+            outbound = {"protocol": "freedom", "settings": {"redirect": f"127.0.0.1:{destination}"}}
         write_json(work / "node.json", {
             "log": {"access": str(work / "access.log")},
             "inbounds": [{"listen": "127.0.0.1", "port": vmess_port, "protocol": "vmess",
                           "settings": {"clients": [{"id": node_id}]}}],
-            "outbounds": [{"protocol": "freedom", "settings": {"finalRules": [
-                {"action": "allow", "ip": ["127.0.0.1/32"], "port": str(destination)}, {"action": "block", "delay": 0}
-            ]}}],
+            "outbounds": [outbound],
         })
         with (work / "node.log").open("w") as node_log, (work / "app.log").open("w") as app_log:
-            node = subprocess.Popen([core, "run", "-c", work / "node.json"], stdout=node_log, stderr=subprocess.STDOUT)
+            node = subprocess.Popen(server, stdout=node_log, stderr=subprocess.STDOUT)
             try:
                 for attempt in range(2 if recover else 1):
                     app_process = subprocess.Popen(run_app, stdout=app_log, stderr=subprocess.STDOUT,
@@ -103,6 +113,9 @@ def smoke(pkg, work, recover=False):
                                     nodes = json.loads((profile / "connections.json").read_text())
                                     assert groups["000000000000"]["connections"].count("test") == 1 and "test" in nodes
                                 logs = (work / "app.log").read_text()
+                                expected_core = "V2Ray" if external_v2ray else "Xray"
+                                if logs.count("Starting " + expected_core + " ") < attempt + 1:
+                                    raise RuntimeError(f"The expected {expected_core} core did not start.")
                                 if "Unknown outbound type: vmess" in logs or "Loaded plugin:" not in logs:
                                     raise RuntimeError("The packaged VMess metadata plugin did not load.")
                                 print("Packaged VMess connection passed on launch", attempt + 1)
@@ -126,7 +139,11 @@ if __name__ == "__main__":
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("pkg", type=Path)
     args.add_argument("--recover-index", action="store_true", help="recover a node without indexes and reconnect after restart")
+    args.add_argument("--external-v2ray", type=Path, help="exercise an external V2Ray 4 or 5 client against the bundled Xray server")
+    args.add_argument("--legacy-server", action="store_true", help="use the specified V2Ray 4 for the local VMess server as well")
     options = args.parse_args()
+    if options.legacy_server and not options.external_v2ray:
+        args.error("--legacy-server requires --external-v2ray pointing to V2Ray 4")
     package = options.pkg.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="qv-aio-smoke-", dir="/private/tmp") as scratch:
-        smoke(package, Path(scratch), options.recover_index)
+        smoke(package, Path(scratch), options.recover_index, options.external_v2ray, options.legacy_server)

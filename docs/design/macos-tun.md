@@ -98,7 +98,7 @@ cmake -S . -B "$vm_output/gui" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH="${QV_VM_QT5_PREFIX:?};${QV_VM_DEPS_PREFIX:?}" \
   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-  -DQV2RAY_AUTO_DEPLOY=OFF -DQV2RAY_USE_V5_CORE=ON -DBUILD_TESTING=ON
+  -DQV2RAY_AUTO_DEPLOY=OFF -DBUILD_TESTING=ON
 cmake --build "$vm_output/gui" --parallel
 ctest --test-dir "$vm_output/gui" --output-on-failure
 ```
@@ -250,3 +250,13 @@ python3 tools/macos-aio/build.py --qt-build "$qt_build" --xray-dir "$xray_releas
 ```
 
 产物使用本机开发签名的应用和原生维护程序。安装包包含所需运行库与数据。发布分发用的 Installer 证书签名和公证需单独办理。本机端到端 TUN 验收沿用上面的维护窗口与物理出口取证步骤。
+
+普通代理按版本输出识别 Xray、V2Ray 4 和 V2Ray 5。设置页检查、配置校验和启动共用同一种识别方式。TUN 服务始终使用安装包固定版本的 Xray，外置核心路径只影响普通代理。内置 Xray 不接受旧 HTTP/H2、QUIC、域套接字、旧 XTLS 或 TLS 的 `allowInsecure: true`。编辑器保留已有值并提示不兼容的设置，调整前请核对服务端配置。TUN 只接受单个 VMess AEAD 节点，前置代理和多路复用须关闭。
+
+安装包回归测试解包到临时目录，采用独立配置、本地 VMess 服务和 HTTP 回显服务。第一条验证内置 Xray，并在重启后核对恢复的索引。后两条供已有对应版本外置核心时使用。4.27.5 与新版 Xray 在本地测试中出现了 VMess 认证不兼容，最后一条单独验证同版本的客户端与服务端。
+
+```sh
+python3 test/macos/aio_package_smoke.py ../dist/Qv2ray-AIO.pkg --recover-index
+python3 test/macos/aio_package_smoke.py ../dist/Qv2ray-AIO.pkg --external-v2ray "$v2ray5"
+python3 test/macos/aio_package_smoke.py ../dist/Qv2ray-AIO.pkg --external-v2ray "$v2ray427" --legacy-server
+```
