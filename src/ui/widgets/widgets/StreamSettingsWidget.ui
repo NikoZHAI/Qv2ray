@@ -14,6 +14,16 @@
    <string>Stream Settings Widget</string>
   </property>
   <layout class="QGridLayout" name="gridLayout">
+   <item row="2" column="0">
+    <widget class="QLabel" name="advancedHint">
+     <property name="text">
+      <string>Advanced settings are preserved. Use the JSON editor to change fields not shown here.</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
    <item row="1" column="0">
     <widget class="QLabel" name="compatibilityLabel">
      <property name="textFormat">
@@ -804,6 +814,95 @@
            </item>
           </layout>
          </widget>
+         <widget class="QWidget" name="xhttpPage">
+          <layout class="QFormLayout" name="xhttpForm">
+           <item row="0" column="0">
+            <widget class="QLabel" name="xhttpHostLabel">
+             <property name="text">
+              <string>Host</string>
+             </property>
+            </widget>
+           </item>
+           <item row="0" column="1">
+            <widget class="QLineEdit" name="xhttpHost"/>
+           </item>
+           <item row="1" column="0">
+            <widget class="QLabel" name="xhttpPathLabel">
+             <property name="text">
+              <string>Path</string>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <widget class="QLineEdit" name="xhttpPath"/>
+           </item>
+           <item row="2" column="0">
+            <widget class="QLabel" name="xhttpModeLabel">
+             <property name="text">
+              <string>Mode</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="1">
+            <widget class="QComboBox" name="xhttpMode">
+             <property name="editable">
+              <bool>true</bool>
+             </property>
+             <item>
+              <property name="text">
+               <string notr="true">auto</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string notr="true">packet-up</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string notr="true">stream-up</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string notr="true">stream-one</string>
+              </property>
+             </item>
+            </widget>
+           </item>
+           <item row="3" column="0" colspan="2">
+            <widget class="QPushButton" name="extraButton">
+             <property name="text">
+              <string>Edit XHTTP extra settings (JSON)</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+         <widget class="QWidget" name="httpupgradePage">
+          <layout class="QFormLayout" name="httpupgradeForm">
+           <item row="0" column="0">
+            <widget class="QLabel" name="upgradeHostLabel">
+             <property name="text">
+              <string>Host</string>
+             </property>
+            </widget>
+           </item>
+           <item row="0" column="1">
+            <widget class="QLineEdit" name="upgradeHost"/>
+           </item>
+           <item row="1" column="0">
+            <widget class="QLabel" name="upgradePathLabel">
+             <property name="text">
+              <string>Path</string>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <widget class="QLineEdit" name="upgradePath"/>
+           </item>
+          </layout>
+         </widget>
         </widget>
        </item>
        <item row="0" column="0">
@@ -852,6 +951,16 @@
              <string notr="true">grpc</string>
             </property>
            </item>
+           <item>
+            <property name="text">
+             <string notr="true">xhttp</string>
+            </property>
+           </item>
+           <item>
+            <property name="text">
+             <string notr="true">httpupgrade</string>
+            </property>
+           </item>
           </widget>
          </item>
         </layout>
@@ -885,6 +994,11 @@
          <item>
           <property name="text">
            <string notr="true">XTLS</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string notr="true">REALITY</string>
           </property>
          </item>
         </widget>
@@ -965,6 +1079,46 @@
           <string>Open pinnedPeerCertificateChainSha256 Editor</string>
          </property>
         </widget>
+       </item>
+       <item row="8" column="0">
+        <widget class="QLabel" name="fingerprintTxtLabel">
+         <property name="text">
+          <string>Fingerprint</string>
+         </property>
+        </widget>
+       </item>
+       <item row="8" column="1">
+        <widget class="QLineEdit" name="fingerprintTxt"/>
+       </item>
+       <item row="9" column="0">
+        <widget class="QLabel" name="realityKeyLabel">
+         <property name="text">
+          <string>Public key (pbk)</string>
+         </property>
+        </widget>
+       </item>
+       <item row="9" column="1">
+        <widget class="QLineEdit" name="realityKey"/>
+       </item>
+       <item row="10" column="0">
+        <widget class="QLabel" name="realityShortIdLabel">
+         <property name="text">
+          <string>Short ID (sid)</string>
+         </property>
+        </widget>
+       </item>
+       <item row="10" column="1">
+        <widget class="QLineEdit" name="realityShortId"/>
+       </item>
+       <item row="11" column="0">
+        <widget class="QLabel" name="realitySpiderLabel">
+         <property name="text">
+          <string>Spider path (spx)</string>
+         </property>
+        </widget>
+       </item>
+       <item row="11" column="1">
+        <widget class="QLineEdit" name="realitySpider"/>
        </item>
       </layout>
      </widget>

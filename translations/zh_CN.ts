@@ -1298,6 +1298,10 @@ It cannot be a private address.</source>
       <source>Please use the JsonEditor or reload the plugin.</source>
       <translation>请使用 JSON 编辑器或重载对应插件。</translation>
     </message>
+    <message>
+      <source>Incompatible stream settings</source>
+      <translation>传输设置与代理核心不兼容</translation>
+    </message>
   </context>
   <context>
     <name>PluginManageWindow</name>
@@ -2485,6 +2489,38 @@ This option may be useful for some desktop environments without tray support.</s
       <source>missing uuid</source>
       <translation>UUID 缺失</translation>
     </message>
+    <message>
+      <source>Invalid VLESS link.</source>
+      <translation>VLESS 链接格式无效。</translation>
+    </message>
+    <message>
+      <source>XHTTP extra settings must be a JSON object.</source>
+      <translation>XHTTP 扩展设置（extra）必须是 JSON 对象。</translation>
+    </message>
+    <message>
+      <source>Invalid allowInsecure value in the VLESS link.</source>
+      <translation>VLESS 链接中的 allowInsecure 值无效。</translation>
+    </message>
+    <message>
+      <source>Unsupported VMess transport. Check the share link.</source>
+      <translation>不支持此 VMess 传输方式，请检查分享链接。</translation>
+    </message>
+    <message>
+      <source>Unsupported VMess security type. Check the share link.</source>
+      <translation>不支持此 VMess 安全类型，请检查分享链接。</translation>
+    </message>
+    <message>
+      <source>REALITY requires a 43-character Base64URL public key (pbk).</source>
+      <translation>REALITY 需要 43 个字符的 Base64URL 公钥（pbk）。</translation>
+    </message>
+    <message>
+      <source>The REALITY short ID must be empty or contain up to 8 pairs of hexadecimal digits.</source>
+      <translation>REALITY 短 ID 可留空，或填写不超过 8 对十六进制数字。</translation>
+    </message>
+    <message>
+      <source>Unsupported XHTTP mode. Use auto, packet-up, stream-up or stream-one.</source>
+      <translation>不支持此 XHTTP 模式。请选择 auto、packet-up、stream-up 或 stream-one。</translation>
+    </message>
   </context>
   <context>
     <name>Qv2ray::Qv2rayWidgetApplication</name>
@@ -2731,6 +2767,10 @@ Maybe you have downloaded the wrong core?</source>
     <message>
       <source>Could not start the core: %1</source>
       <translation>无法启动代理核心。%1</translation>
+    </message>
+    <message>
+      <source>Could not read the core configuration.</source>
+      <translation>无法读取代理核心配置。</translation>
     </message>
   </context>
   <context>
@@ -3410,6 +3450,34 @@ Maybe you have downloaded the wrong core?</source>
       <source>Incompatible stream settings</source>
       <translation>传输设置与代理核心不兼容</translation>
     </message>
+    <message>
+      <source>Advanced settings are preserved. Use the JSON editor to change fields not shown here.</source>
+      <translation>已保留高级设置。若要修改此处未显示的字段，请使用 JSON 编辑器。</translation>
+    </message>
+    <message>
+      <source>Edit XHTTP extra settings (JSON)</source>
+      <translation>编辑 XHTTP 扩展设置（JSON）</translation>
+    </message>
+    <message>
+      <source>Fingerprint</source>
+      <translation>TLS 指纹</translation>
+    </message>
+    <message>
+      <source>Public key (pbk)</source>
+      <translation>公钥（pbk）</translation>
+    </message>
+    <message>
+      <source>Short ID (sid)</source>
+      <translation>短 ID（sid）</translation>
+    </message>
+    <message>
+      <source>Spider path (spx)</source>
+      <translation>Spider 路径（spx）</translation>
+    </message>
+    <message>
+      <source>Edit server-side REALITY in JSON.</source>
+      <translation>请使用 JSON 编辑器配置服务端 REALITY。</translation>
+    </message>
   </context>
   <context>
     <name>w_GroupManager</name>
@@ -4042,8 +4110,20 @@ Maybe you have downloaded the wrong core?</source>
       <translation>此版本的 Xray 不支持 allowInsecure。请取消勾选「允许不安全的证书」，并核对服务器名称。</translation>
     </message>
     <message>
-      <source>V2Ray 4.27 does not support the %1 transport. Select a compatible core.</source>
-      <translation>V2Ray 4.27 不支持 %1 传输，请选择兼容的代理核心。</translation>
+      <source>V2Ray may ignore REALITY and connect without encryption. Select Xray to use this profile.</source>
+      <translation>V2Ray 可能忽略 REALITY 设置并以明文连接。请切换到 Xray 后再使用此节点。</translation>
+    </message>
+    <message>
+      <source>This V2Ray version does not support the %1 transport. Select a compatible core.</source>
+      <translation>当前 V2Ray 版本不支持 %1 传输，请选择兼容的代理核心。</translation>
+    </message>
+    <message>
+      <source>Select Xray to use VLESS Vision.</source>
+      <translation>VLESS Vision 需要 Xray，请先切换代理核心。</translation>
+    </message>
+    <message>
+      <source>This Xray version does not support the selected VLESS flow. Check the server profile before changing it.</source>
+      <translation>当前 Xray 版本不支持所选的 VLESS 流控（flow）。请先核对服务端配置再修改。</translation>
     </message>
   </context>
   <context>
@@ -4091,6 +4171,10 @@ Maybe you have downloaded the wrong core?</source>
     <message>
       <source>Custom TLS trust settings are unsupported for TUN</source>
       <translation>TUN 不支持自定义 TLS 信任设置，请检查证书和系统根证书选项。</translation>
+    </message>
+    <message>
+      <source>Unsupported TLS fingerprint for TUN</source>
+      <translation>TUN 暂不支持此 TLS 指纹，请检查节点设置或使用普通代理。</translation>
     </message>
   </context>
 </TS>

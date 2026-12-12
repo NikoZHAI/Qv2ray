@@ -18,8 +18,7 @@ InboundEditor::InboundEditor(INBOUND source, QWidget *parent) : QDialog(parent),
 {
     QvMessageBusConnect(InboundEditor);
     setupUi(this);
-    streamSettingsWidget = new StreamSettingsWidget(this);
-    streamSettingsWidget->SetStreamObject({});
+    streamSettingsWidget = new StreamSettingsWidget(this, false);
     if (!transportFrame->layout())
     {
         auto l = new QGridLayout();
@@ -29,9 +28,9 @@ InboundEditor::InboundEditor(INBOUND source, QWidget *parent) : QDialog(parent),
     }
     transportFrame->layout()->addWidget(streamSettingsWidget);
     this->current = source;
-    inboundProtocol = current["protocol"].toString("http");
-    allocateSettings = current["allocate"].toObject();
-    sniffingSettings = current["sniffing"].toObject();
+    inboundProtocol = current.value("protocol").toString("http");
+    allocateSettings = current.value("allocate").toObject();
+    sniffingSettings = current.value("sniffing").toObject();
 
     isLoading = true;
     for (const auto &name : PluginHost->UsablePlugins())
@@ -62,6 +61,7 @@ InboundEditor::InboundEditor(INBOUND source, QWidget *parent) : QDialog(parent),
     inboundProtocolCombo->model()->sort(0);
     isLoading = false;
     loadUI();
+    initialForm = getResult();
 }
 
 QvMessageBusSlotImpl(InboundEditor)
@@ -78,7 +78,12 @@ QvMessageBusSlotImpl(InboundEditor)
 INBOUND InboundEditor::OpenEditor()
 {
     int resultCode = this->exec();
-    return resultCode == QDialog::Accepted ? getResult() : original;
+    if (resultCode != QDialog::Accepted)
+        return original;
+    const auto edited = getResult();
+    if (original.value("protocol").toString() != inboundProtocol)
+        return edited;
+    return INBOUND(ApplyEditorChanges(original, initialForm, edited).toObject());
 }
 
 void InboundEditor::accept()
@@ -112,11 +117,11 @@ INBOUND InboundEditor::getResult()
 void InboundEditor::loadUI()
 {
     isLoading = true;
-    streamSettingsWidget->SetStreamObject(StreamSettingsObject::fromJson(original["streamSettings"].toObject()));
+    streamSettingsWidget->SetStreamObject(StreamSettingsObject::fromJson(original.value("streamSettings").toObject()));
     {
-        inboundTagTxt->setText(current["tag"].toString());
-        inboundHostTxt->setText(current["listen"].toString());
-        inboundPortTxt->setText(current["port"].toVariant().toString());
+        inboundTagTxt->setText(current.value("tag").toString());
+        inboundHostTxt->setText(current.value("listen").toString());
+        inboundPortTxt->setText(current.value("port").toVariant().toString());
     }
     {
         const auto allocationStrategy = allocateSettings["strategy"].toString();
@@ -135,7 +140,7 @@ void InboundEditor::loadUI()
         sniffFakeDNSOtherCB->setChecked(data.contains("fakedns+others"));
     }
     bool processed = false;
-    const auto settings = current["settings"].toObject();
+    const auto settings = current.value("settings").toObject();
     for (const auto &[protocol, widget] : pluginWidgets.toStdMap())
     {
         if (protocol == inboundProtocol)

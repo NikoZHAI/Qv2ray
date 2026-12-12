@@ -148,6 +148,17 @@ namespace Qv2ray::core::kernel
         if (!check.profile)
             return check;
 
+        // V2Ray 4 can accept a REALITY profile while ignoring its security
+        // settings. Reject incompatible combinations even on a successful test.
+        QFile file(path);
+        if (!file.open(QFile::ReadOnly))
+            return { {}, tr("Could not read the core configuration.") };
+        const auto root = QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        const auto issue = ConfigStreamError(check.profile->streamSupport(), root);
+        if (!issue.isEmpty())
+            return { {}, issue };
+
         QProcess process;
         process.setProcessEnvironment(kernelEnvironment(assetsPath));
         process.setStandardInputFile(QProcess::nullDevice());
@@ -163,14 +174,6 @@ namespace Qv2ray::core::kernel
         if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
         {
             // Do not display raw process output, which may contain credentials.
-            QFile file(path);
-            if (file.open(QFile::ReadOnly))
-            {
-                const auto root = QJsonDocument::fromJson(file.readAll()).object();
-                const auto issue = ConfigStreamError(check.profile->streamSupport(), root);
-                if (!issue.isEmpty())
-                    return { {}, issue };
-            }
             return { {}, tr("%1 rejected the configuration (exit code %2).").arg(check.profile->displayName()).arg(process.exitCode()) };
         }
         return check;

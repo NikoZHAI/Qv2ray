@@ -1031,9 +1031,8 @@ void MainWindow::OnEditRequested(const ConnectionId &id)
         OutboundEditor w(out, this);
         auto outboundEntry = w.OpenEditor();
         isChanged = w.result() == QDialog::Accepted;
-        QJsonArray outboundsList;
-        outboundsList.push_back(outboundEntry);
-        root.insert("outbounds", outboundsList);
+        root = outBoundRoot;
+        QJsonIO::SetValue(root, outboundEntry, "outbounds", 0);
     }
 
     if (isChanged)

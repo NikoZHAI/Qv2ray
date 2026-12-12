@@ -58,6 +58,7 @@ class InboundEditor
     INBOUND getResult();
     void loadUI();
     INBOUND original;
+    INBOUND initialForm;
     INBOUND current;
     //
     bool isLoading;

@@ -5,18 +5,44 @@
 #include "ui/widgets/editors/w_JsonEditor.hpp"
 #include "utils/QvHelpers.hpp"
 
+#include <QSignalBlocker>
 #include <QStandardItemModel>
 
 #define QV_MODULE_NAME "StreamSettingsWidget"
 
 using namespace Qv2ray::core::kernel;
 
-StreamSettingsWidget::StreamSettingsWidget(QWidget *parent)
-    : QWidget(parent), support(ConfiguredStreamSupport(GlobalConfig.kernelConfig.KernelPath()))
+StreamSettingsWidget::StreamSettingsWidget(QWidget *parent, bool outbound)
+    : QWidget(parent), outbound(outbound), support(ConfiguredStreamSupport(GlobalConfig.kernelConfig.KernelPath()))
 {
     setupUi(this);
     QvMessageBusConnect(StreamSettingsWidget);
-    updateCompatibility();
+    const auto bindText = [this](QLineEdit *field, QJsonObject &object, const QString &key) {
+        connect(field, &QLineEdit::textEdited, this, [&object, key](const QString &value) { object[key] = value; });
+    };
+    bindText(xhttpHost, stream.xhttpSettings, "host");
+    bindText(xhttpPath, stream.xhttpSettings, "path");
+    bindText(upgradeHost, stream.httpupgradeSettings, "host");
+    bindText(upgradePath, stream.httpupgradeSettings, "path");
+    bindText(realityShortId, stream.realitySettings, "shortId");
+    bindText(realitySpider, stream.realitySettings, "spiderX");
+    connect(realityKey, &QLineEdit::textEdited, this, [this](const QString &key) {
+        stream.realitySettings[stream.realitySettings.contains("password") ? "password" : "publicKey"] = key.trimmed();
+    });
+    connect(fingerprintTxt, &QLineEdit::textEdited, this, [this](const QString &fp) {
+        if (stream.security == "reality")
+            stream.realitySettings["fingerprint"] = fp.trimmed();
+        else
+            stream.tlsSettings.fingerprint = fp.trimmed();
+    });
+    connect(xhttpMode, &QComboBox::currentTextChanged, this, [this](const QString &mode) { stream.xhttpSettings["mode"] = mode; });
+    connect(extraButton, &QPushButton::clicked, this, [this]() {
+        JsonEditor editor(stream.xhttpSettings.value("extra").toObject(), this);
+        const auto extra = editor.OpenEditor();
+        if (editor.result() == QDialog::Accepted)
+            stream.xhttpSettings["extra"] = extra;
+    });
+    SetStreamObject({});
 }
 
 QvMessageBusSlotImpl(StreamSettingsWidget)
@@ -47,6 +73,10 @@ void StreamSettingsWidget::updateCompatibility()
     for (int i = 0; i < v2rayStackView->count(); ++i)
         setOption(transportCombo, i, StreamSettingsError(support, transportCombo->itemText(i)));
     setOption(securityTypeCB, 2, StreamSettingsError(support, {}, "xtls"));
+    setOption(securityTypeCB, 3, outbound ? StreamSettingsError(support, {}, "reality") : tr("Edit server-side REALITY in JSON."));
+    const bool knownNetwork = transportCombo->currentIndex() < v2rayStackView->count();
+    v2rayStackView->setVisible(knownNetwork);
+    advancedHint->setVisible(!knownNetwork || securityTypeCB->currentIndex() > 3 || (!outbound && stream.security == "reality"));
     // A legacy node may need to turn this off. Never offer to turn it on.
     allowInsecureCB->setEnabled(allowInsecureCB->isChecked());
     const auto issue = StreamSettingsError(support, stream.network, stream.security, stream.tlsSettings.allowInsecure);
@@ -72,31 +102,35 @@ void StreamSettingsWidget::SetStreamObject(const StreamSettingsObject &sso)
 {
     stream = sso;
     const static QMap<QString, QString> aliases{ { "raw", "tcp" }, { "h2", "http" }, { "h3", "http" }, { "ds", "domainsocket" },
-                                               { "mkcp", "kcp" }, { "websocket", "ws" } };
-    const auto network = sso.network.toLower();
-    transportCombo->setCurrentText(aliases.value(network, network));
-    // TLS XTLS
+                                               { "mkcp", "kcp" }, { "websocket", "ws" }, { "splithttp", "xhttp" } };
+    const auto selectValue = [](QComboBox *combo, int standardCount, const QString &value) {
+        const QSignalBlocker block(combo);
+        while (combo->count() > standardCount)
+            combo->removeItem(combo->count() - 1);
+        int index = combo->findText(value, Qt::MatchFixedString);
+        if (index == -1)
+        {
+            // Show previously unknown values instead of displaying TCP or None.
+            index = combo->count();
+            combo->addItem(value);
+            if (auto model = qobject_cast<QStandardItemModel *>(combo->model()))
+                model->item(index)->setEnabled(false);
+        }
+        combo->setCurrentIndex(index);
+    };
+    const auto network = stream.network.isEmpty() ? QStringLiteral("tcp") : stream.network.toLower();
+    selectValue(transportCombo, v2rayStackView->count(), aliases.value(network, network));
+    v2rayStackView->setCurrentIndex(transportCombo->currentIndex());
+    selectValue(securityTypeCB, 4, stream.security.isEmpty() ? QStringLiteral("none") : stream.security);
+    showSecurityFields();
+    xhttpHost->setText(stream.xhttpSettings.value("host").toString());
+    xhttpPath->setText(stream.xhttpSettings.value("path").toString());
     {
-        const static QMap<QString, int> securityIndexMap{ { "none", 0 }, { "tls", 1 }, { "xtls", 2 } };
-        if (securityIndexMap.contains(stream.security))
-            securityTypeCB->setCurrentIndex(securityIndexMap[stream.security]);
-        else
-            LOG("Unsupported Security Type:", stream.security);
-
-#define tls_xtls_process(prefix)                                                                                                                     \
-    {                                                                                                                                                \
-        serverNameTxt->setText(stream.prefix##Settings.serverName);                                                                                  \
-        allowInsecureCB->setChecked(stream.prefix##Settings.allowInsecure);                                                                          \
-        enableSessionResumptionCB->setChecked(stream.prefix##Settings.enableSessionResumption);                                                      \
-        disableSystemRoot->setChecked(stream.prefix##Settings.disableSystemRoot);                                                                    \
-        alpnTxt->setText(stream.prefix##Settings.alpn.join("|"));                                                                                    \
+        const QSignalBlocker block(xhttpMode);
+        xhttpMode->setCurrentText(stream.xhttpSettings.value("mode").toString("auto"));
     }
-
-        tls_xtls_process(tls);
-
-        if (stream.security == "xtls")
-            tls_xtls_process(xtls);
-    }
+    upgradeHost->setText(stream.httpupgradeSettings.value("host").toString());
+    upgradePath->setText(stream.httpupgradeSettings.value("path").toString());
     // TCP
     {
         tcpHeaderTypeCB->setCurrentText(stream.tcpSettings.header.type);
@@ -335,46 +369,81 @@ void StreamSettingsWidget::on_transportCombo_currentIndexChanged(int arg1)
 void StreamSettingsWidget::on_securityTypeCB_currentIndexChanged(int arg1)
 {
     stream.security = securityTypeCB->itemText(arg1).toLower();
+    showSecurityFields();
     updateCompatibility();
 }
 
-//
-// Dirty hack, since XTLSSettings are the same as TLSSettings (Split them if required in the future)
-//
+void StreamSettingsWidget::showSecurityFields()
+{
+    const bool tls = securityTypeCB->currentIndex() == 1;
+    const bool legacy = securityTypeCB->currentIndex() == 2;
+    const bool reality = outbound && securityTypeCB->currentIndex() == 3;
+    for (auto *field : QList<QWidget *>{ allowInsecureCB, enableSessionResumptionCB, disableSystemRoot, label_14, alpnTxt,
+                                        label_9, openCertEditorBtn, pinnedPeerCertificateChainSha256Btn })
+        field->setVisible(tls || legacy);
+    for (auto *field : QList<QWidget *>{ realityKeyLabel, realityKey, realityShortIdLabel, realityShortId, realitySpiderLabel, realitySpider })
+        field->setVisible(reality);
+    label_6->setVisible(tls || legacy || reality);
+    serverNameTxt->setVisible(tls || legacy || reality);
+    fingerprintTxtLabel->setVisible(outbound && (tls || reality));
+    fingerprintTxt->setVisible(outbound && (tls || reality));
+    const auto &r = stream.realitySettings;
+    if (reality)
+    {
+        serverNameTxt->setText(r.value("serverName").toString());
+        fingerprintTxt->setText(r.value("fingerprint").toString());
+        realityKey->setText(r.value("password").toString(r.value("publicKey").toString()));
+        realityShortId->setText(r.value("shortId").toString());
+        realitySpider->setText(r.value("spiderX").toString());
+        return;
+    }
+    const QSignalBlocker blockInsecure(allowInsecureCB), blockSession(enableSessionResumptionCB), blockRoot(disableSystemRoot);
+    const auto showTLS = [this](const auto &settings) {
+        serverNameTxt->setText(settings.serverName);
+        allowInsecureCB->setChecked(settings.allowInsecure);
+        enableSessionResumptionCB->setChecked(settings.enableSessionResumption);
+        disableSystemRoot->setChecked(settings.disableSystemRoot);
+        alpnTxt->setText(settings.alpn.join("|"));
+    };
+    if (legacy)
+        showTLS(stream.xtlsSettings);
+    else
+        showTLS(stream.tlsSettings);
+    fingerprintTxt->setText(stream.tlsSettings.fingerprint);
+}
+
 void StreamSettingsWidget::on_serverNameTxt_textEdited(const QString &arg1)
 {
-    stream.tlsSettings.serverName = arg1.trimmed();
-    stream.xtlsSettings.serverName = arg1.trimmed();
+    if (stream.security == "reality")
+        stream.realitySettings["serverName"] = arg1.trimmed();
+    else
+        (stream.security == "xtls" ? stream.xtlsSettings.serverName : stream.tlsSettings.serverName) = arg1.trimmed();
 }
 
 void StreamSettingsWidget::on_allowInsecureCB_stateChanged(int arg1)
 {
-    stream.tlsSettings.allowInsecure = arg1 == Qt::Checked;
-    stream.xtlsSettings.allowInsecure = arg1 == Qt::Checked;
+    (stream.security == "xtls" ? stream.xtlsSettings.allowInsecure : stream.tlsSettings.allowInsecure) = arg1 == Qt::Checked;
     updateCompatibility();
 }
 
 void StreamSettingsWidget::on_enableSessionResumptionCB_stateChanged(int arg1)
 {
-    stream.tlsSettings.enableSessionResumption = arg1 == Qt::Checked;
-    stream.xtlsSettings.enableSessionResumption = arg1 == Qt::Checked;
+    (stream.security == "xtls" ? stream.xtlsSettings.enableSessionResumption : stream.tlsSettings.enableSessionResumption) = arg1 == Qt::Checked;
 }
 
 void StreamSettingsWidget::on_alpnTxt_textEdited(const QString &arg1)
 {
+    auto &alpn = stream.security == "xtls" ? stream.xtlsSettings.alpn : stream.tlsSettings.alpn;
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
-    stream.tlsSettings.alpn = arg1.split('|', Qt::SplitBehaviorFlags::SkipEmptyParts);
-    stream.xtlsSettings.alpn = arg1.split('|', Qt::SplitBehaviorFlags::SkipEmptyParts);
+    alpn = arg1.split('|', Qt::SkipEmptyParts);
 #else
-    stream.tlsSettings.alpn = arg1.split('|', QString::SkipEmptyParts);
-    stream.xtlsSettings.alpn = arg1.split('|', QString::SkipEmptyParts);
+    alpn = arg1.split('|', QString::SkipEmptyParts);
 #endif
 }
 
 void StreamSettingsWidget::on_disableSystemRoot_stateChanged(int arg1)
 {
-    stream.tlsSettings.disableSystemRoot = arg1;
-    stream.xtlsSettings.disableSystemRoot = arg1;
+    (stream.security == "xtls" ? stream.xtlsSettings.disableSystemRoot : stream.tlsSettings.disableSystemRoot) = arg1 == Qt::Checked;
 }
 
 void StreamSettingsWidget::on_openCertEditorBtn_clicked()

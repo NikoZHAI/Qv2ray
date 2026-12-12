@@ -53,9 +53,9 @@ TEST_CASE("AIO restricts only the active stream features of a known core")
     {
         REQUIRE(StreamSettingsError(bundled, network).contains(network));
         REQUIRE(StreamSettingsError(StreamSupport::Unspecified, network).isEmpty());
-        REQUIRE(StreamSettingsError(StreamSupport::V2Ray427, network).isEmpty());
+        REQUIRE(StreamSettingsError(StreamSupport::LegacyV2Ray, network).isEmpty());
     }
-    REQUIRE_FALSE(StreamSettingsError(StreamSupport::V2Ray427, "grpc").isEmpty());
+    REQUIRE_FALSE(StreamSettingsError(StreamSupport::LegacyV2Ray, "grpc").isEmpty());
     REQUIRE_FALSE(StreamSettingsError(bundled, "tcp", "XTLS").isEmpty());
     REQUIRE(StreamSettingsError(bundled, "tcp", "tls", true).contains("allowInsecure"));
     REQUIRE(StreamSettingsError(bundled, "tcp", "none", true).isEmpty());

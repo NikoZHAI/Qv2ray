@@ -39,6 +39,7 @@ class OutboundEditor
     bool useForwardProxy;
     OUTBOUND generateConnectionJson();
     OUTBOUND originalConfig;
+    OUTBOUND initialForm;
     OUTBOUND resultConfig;
     QJsonObject muxConfig;
     QString serverAddress;

@@ -1,6 +1,7 @@
 #include "core/CoreUtils.hpp"
 #include "core/connection/Generation.hpp"
 #include "core/connection/Serialization.hpp"
+#include "core/connection/StreamSettings.hpp"
 #include "utils/QvHelpers.hpp"
 
 #include <QUrl>
@@ -10,13 +11,13 @@ namespace Qv2ray::core::connection
 {
     namespace serialization::vmess_new
     {
-        const static QStringList NetworkType{ "tcp", "http", "ws", "kcp", "quic", "grpc" };
+        const static QStringList NetworkType{ "tcp", "raw", "http", "ws", "kcp", "quic", "grpc", "xhttp", "splithttp", "httpupgrade" };
         const static QStringList QuicSecurityTypes{ "none", "aes-128-gcm", "chacha20-poly1305" };
         const static QStringList QuicKcpHeaderTypes{ "none", "srtp", "utp", "wechat-video", "dtls", "wireguard" };
-        const static QStringList FalseTypes{ "false", "False", "No", "Off", "0" };
 
         CONFIGROOT Deserialize(const QString &vmessStr, QString *alias, QString *errMessage)
         {
+            errMessage->clear();
             QUrl url{ vmessStr };
             QUrlQuery query{ url };
             //
@@ -75,7 +76,7 @@ namespace Qv2ray::core::connection
                 server.users.first().security = "auto";
             }
 
-            const static auto getQueryValue = [&query](const QString &key, const QString &defaultValue) {
+            const auto getQueryValue = [&query](const QString &key, const QString &defaultValue) {
                 if (query.hasQueryItem(key))
                     return query.queryItemValue(key, QUrl::FullyDecoded);
                 else
@@ -85,7 +86,7 @@ namespace Qv2ray::core::connection
             //
             // Begin transport settings parser
             {
-                if (net == "tcp")
+                if (net == "tcp" || net == "raw")
                 {
                     stream.tcpSettings.header.type = getQueryValue("type", "none");
                 }
@@ -113,6 +114,24 @@ namespace Qv2ray::core::connection
                 else if (net == "grpc")
                 {
                     stream.grpcSettings.serviceName = getQueryValue("serviceName", "");
+                    stream.grpcSettings.multiMode = getQueryValue("mode", "") == "multi";
+                }
+                else if (net == "xhttp" || net == "splithttp" || net == "httpupgrade")
+                {
+                    auto &settings = net == "httpupgrade" ? stream.httpupgradeSettings : stream.xhttpSettings;
+                    for (const auto param : { "host", "path", "mode" })
+                        if (query.hasQueryItem(param))
+                            settings[param] = getQueryValue(param, "");
+                    if (query.hasQueryItem("extra"))
+                    {
+                        const auto document = QJsonDocument::fromJson(getQueryValue("extra", "").toUtf8());
+                        if (!document.isObject())
+                        {
+                            *errMessage = QObject::tr("XHTTP extra settings must be a JSON object.");
+                            return default;
+                        }
+                        settings["extra"] = document.object();
+                    }
                 }
                 else
                 {
@@ -123,8 +142,18 @@ namespace Qv2ray::core::connection
 #undef default
             if (tls)
             {
-                stream.tlsSettings.allowInsecure = !FalseTypes.contains(getQueryValue("allowInsecure", "false"));
-                stream.tlsSettings.serverName = getQueryValue("tlsServerName", "");
+                const auto insecure = getQueryValue("allowInsecure", "false").toLower();
+                stream.tlsSettings.allowInsecure = insecure == "true" || insecure == "1" || insecure == "yes" || insecure == "on";
+                stream.tlsSettings.serverName = getQueryValue("tlsServerName", getQueryValue("sni", ""));
+                stream.tlsSettings.fingerprint = getQueryValue("fp", "");
+                const auto alpn = getQueryValue("alpn", "");
+                if (!alpn.isEmpty())
+                    stream.tlsSettings.alpn = alpn.split(",");
+            }
+            if (const auto issue = ValidateClientStream(stream.toJson()); !issue.isEmpty())
+            {
+                *errMessage = issue;
+                return CONFIGROOT{};
             }
             CONFIGROOT root;
             OUTBOUNDSETTING vConf;
@@ -141,11 +170,15 @@ namespace Qv2ray::core::connection
         {
             if (server.users.empty())
                 return QObject::tr("(Empty Users)");
+            // The userinfo format only defines a +tls flag. Keep the exact
+            // security type and settings in the JSON form when it cannot fit.
+            if (!stream.security.isEmpty() && stream.security != "none" && stream.security != "tls")
+                return vmess::Serialize(stream, server, alias);
             QUrl url;
             QUrlQuery query;
-            url.setFragment(alias, QUrl::StrictMode);
+            url.setFragment(alias, QUrl::DecodedMode);
 
-            if (stream.network == "tcp")
+            if (stream.network == "tcp" || stream.network == "raw")
             {
                 if (!stream.tcpSettings.header.type.isEmpty() && stream.tcpSettings.header.type != "none")
                     query.addQueryItem("type", stream.tcpSettings.header.type);
@@ -183,24 +216,35 @@ namespace Qv2ray::core::connection
             {
                 if (!stream.grpcSettings.serviceName.isEmpty())
                     query.addQueryItem("serviceName", stream.grpcSettings.serviceName);
+                if (stream.grpcSettings.multiMode)
+                    query.addQueryItem("mode", "multi");
+            }
+            else if (stream.network == "xhttp" || stream.network == "splithttp" || stream.network == "httpupgrade")
+            {
+                const auto &settings = stream.network == "httpupgrade" ? stream.httpupgradeSettings : stream.xhttpSettings;
+                for (const auto param : { "host", "path", "mode" })
+                    if (settings.contains(param))
+                        query.addQueryItem(param, QUrl::toPercentEncoding(settings.value(param).toString()));
+                if (settings.contains("extra"))
+                    query.addQueryItem("extra", QUrl::toPercentEncoding(QString::fromUtf8(
+                        QJsonDocument(settings.value("extra").toObject()).toJson(QJsonDocument::Compact))));
             }
             else
             {
                 return {};
             }
-            bool hasTLS = stream.security == "tls" || stream.security == "xtls";
             auto protocol = stream.network;
-            if (hasTLS)
-                protocol += "+tls";
             if (stream.security == "tls")
             {
+                protocol += "+tls";
                 if (!stream.tlsSettings.serverName.isEmpty())
                     query.addQueryItem("tlsServerName", stream.tlsSettings.serverName);
-            }
-            else if (stream.security == "xtls")
-            {
-                if (!stream.xtlsSettings.serverName.isEmpty())
-                    query.addQueryItem("tlsServerName", stream.xtlsSettings.serverName);
+                if (!stream.tlsSettings.fingerprint.isEmpty())
+                    query.addQueryItem("fp", stream.tlsSettings.fingerprint);
+                if (!stream.tlsSettings.alpn.isEmpty())
+                    query.addQueryItem("alpn", stream.tlsSettings.alpn.join(","));
+                if (stream.tlsSettings.allowInsecure)
+                    query.addQueryItem("allowInsecure", "true");
             }
             url.setPath("/");
             url.setScheme("vmess");
@@ -209,7 +253,7 @@ namespace Qv2ray::core::connection
             url.setPort(server.port);
             url.setUserName(protocol);
             url.setQuery(query);
-            return url.toString();
+            return url.toString(QUrl::FullyEncoded);
         }
     } // namespace serialization::vmess_new
 } // namespace Qv2ray::core::connection

@@ -14,7 +14,7 @@ class StreamSettingsWidget
     Q_OBJECT
 
   public:
-    explicit StreamSettingsWidget(QWidget *parent = nullptr);
+    explicit StreamSettingsWidget(QWidget *parent = nullptr, bool outbound = true);
     void SetStreamObject(const StreamSettingsObject &sso);
     StreamSettingsObject GetStreamSettings() const;
     bool ValidateForSave();
@@ -86,6 +86,8 @@ class StreamSettingsWidget
   private:
     QvMessageBusSlotDecl;
     void updateCompatibility();
+    void showSecurityFields();
+    const bool outbound;
     Qv2ray::core::kernel::StreamSupport support;
     StreamSettingsObject stream;
 };

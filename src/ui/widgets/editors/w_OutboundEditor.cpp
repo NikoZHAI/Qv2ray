@@ -1,6 +1,7 @@
 #include "w_OutboundEditor.hpp"
 
 #include "core/connection/Generation.hpp"
+#include "core/connection/StreamSettings.hpp"
 #include "plugin-interface/QvGUIPluginInterface.hpp"
 #include "ui/widgets/common/WidgetUIBase.hpp"
 #include "ui/widgets/editors/w_JsonEditor.hpp"
@@ -17,7 +18,6 @@ OutboundEditor::OutboundEditor(QWidget *parent) : QDialog(parent), tag(OUTBOUND_
     setupUi(this);
     //
     streamSettingsWidget = new StreamSettingsWidget(this);
-    streamSettingsWidget->SetStreamObject({});
     transportFrame->addWidget(streamSettingsWidget);
     //
     for (const auto &name : PluginHost->UsablePlugins())
@@ -91,7 +91,6 @@ OUTBOUND OutboundEditor::generateConnectionJson()
         {
             widget->SetHostAddress(serverAddress, serverPort);
             settings = OUTBOUNDSETTING(widget->GetContent());
-            const auto prop = widget->property("");
             const auto hasStreamSettings = GetProperty(widget, "QV2RAY_INTERNAL_HAS_STREAMSETTINGS");
             if (!hasStreamSettings)
                 streaming = {};
@@ -105,24 +104,25 @@ OUTBOUND OutboundEditor::generateConnectionJson()
                          tr("The specified outbound type is not supported, this may happen due to a plugin failure."));
     }
     auto root = GenerateOutboundEntry(tag, outboundType, settings, streaming, muxConfig);
-    root[QV2RAY_USE_FPROXY_KEY] = useForwardProxy;
+    if (useForwardProxy)
+        root[QV2RAY_USE_FPROXY_KEY] = true;
     return root;
 }
 
 void OutboundEditor::reloadGUI()
 {
-    tag = originalConfig["tag"].toString();
+    tag = originalConfig.value("tag").toString();
     tagTxt->setText(tag);
-    outboundType = originalConfig["protocol"].toString("vmess");
-    muxConfig = originalConfig.contains("mux") ? originalConfig["mux"].toObject() : QJsonObject{};
-    useForwardProxy = originalConfig[QV2RAY_USE_FPROXY_KEY].toBool(false);
-    streamSettingsWidget->SetStreamObject(StreamSettingsObject::fromJson(originalConfig["streamSettings"].toObject()));
+    outboundType = originalConfig.value("protocol").toString("vmess");
+    muxConfig = originalConfig.contains("mux") ? originalConfig.value("mux").toObject() : QJsonObject{};
+    useForwardProxy = originalConfig.value(QV2RAY_USE_FPROXY_KEY).toBool(false);
+    streamSettingsWidget->SetStreamObject(StreamSettingsObject::fromJson(originalConfig.value("streamSettings").toObject()));
     //
     useFPCB->setChecked(useForwardProxy);
-    muxEnabledCB->setChecked(muxConfig["enabled"].toBool());
-    muxConcurrencyTxt->setValue(muxConfig["concurrency"].toInt());
+    muxEnabledCB->setChecked(muxConfig.value("enabled").toBool());
+    muxConcurrencyTxt->setValue(muxConfig.value("concurrency").toInt());
     //
-    const auto &settings = originalConfig["settings"].toObject();
+    const auto &settings = originalConfig.value("settings").toObject();
     //
     bool processed = false;
     for (const auto &[protocol, widget] : pluginWidgets.toStdMap())
@@ -136,6 +136,7 @@ void OutboundEditor::reloadGUI()
             serverPort = _port;
             ipLineEdit->setText(_address);
             portLineEdit->setText(QSTRN(_port));
+            initialForm = generateConnectionJson();
             processed = true;
             break;
         }
@@ -155,6 +156,17 @@ void OutboundEditor::accept()
     if (streamSettingsWidget->isEnabled() && !streamSettingsWidget->ValidateForSave())
         return;
     resultConfig = generateConnectionJson();
+    if (originalConfig.value("protocol").toString() == outboundType)
+        resultConfig = OUTBOUND(ApplyEditorChanges(originalConfig, initialForm, resultConfig).toObject());
+    const auto support = kernel::ConfiguredStreamSupport(GlobalConfig.kernelConfig.KernelPath());
+    auto issue = kernel::ConfigStreamError(support, QJsonObject{ { "outbounds", QJsonArray{ resultConfig } } });
+    if (issue.isEmpty())
+        issue = ValidateClientStream(resultConfig.value("streamSettings").toObject());
+    if (!issue.isEmpty())
+    {
+        QvMessageBoxWarn(this, tr("Incompatible stream settings"), issue);
+        return;
+    }
     QDialog::accept();
 }
 

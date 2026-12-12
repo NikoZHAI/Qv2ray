@@ -35,8 +35,10 @@ namespace Qv2ray::core::kernel
     {
         if (kind == Kind::Xray && version >= QVersionNumber(26, 11, 9))
             return StreamSupport::ModernXray;
-        if (kind == Kind::V2Ray4 && version.minorVersion() == 27)
-            return StreamSupport::V2Ray427;
+        if (kind == Kind::V2Ray4 && version.minorVersion() <= 33)
+            return StreamSupport::LegacyV2Ray;
+        if (kind == Kind::V2Ray4 || kind == Kind::V2Ray5)
+            return StreamSupport::V2Ray;
         return StreamSupport::Unspecified;
     }
 
@@ -127,6 +129,16 @@ namespace Qv2ray::core::kernel
     QString StreamSettingsError(StreamSupport support, const QString &network, const QString &security, bool allowInsecure)
     {
         const auto transport = network.toLower();
+        if (support == StreamSupport::V2Ray || support == StreamSupport::LegacyV2Ray)
+        {
+            if (security.compare("reality", Qt::CaseInsensitive) == 0)
+                return QCoreApplication::translate("KernelProfile", "V2Ray may ignore REALITY and connect without encryption. "
+                                                                    "Select Xray to use this profile.");
+            if ((support == StreamSupport::LegacyV2Ray && transport == "grpc") || transport == "raw" || transport == "xhttp" ||
+                transport == "splithttp" || transport == "httpupgrade")
+                return QCoreApplication::translate("KernelProfile", "This V2Ray version does not support the %1 transport. Select a compatible core.")
+                    .arg(transport);
+        }
         if (support == StreamSupport::ModernXray)
         {
             if (transport == "http" || transport == "h2" || transport == "h3" || transport == "http2" || transport == "quic" ||
@@ -141,10 +153,6 @@ namespace Qv2ray::core::kernel
                 return QCoreApplication::translate("KernelProfile", "This Xray version does not support allowInsecure. "
                                                                     "Enable certificate verification and check the server name.");
         }
-        if (support == StreamSupport::V2Ray427 && (transport == "grpc" || transport == "raw" || transport == "xhttp" ||
-                                                    transport == "splithttp" || transport == "httpupgrade"))
-            return QCoreApplication::translate("KernelProfile", "V2Ray 4.27 does not support the %1 transport. Select a compatible core.")
-                .arg(transport);
         return {};
     }
 
@@ -159,6 +167,24 @@ namespace Qv2ray::core::kernel
                                                        stream.value("tlsSettings").toObject().value("allowInsecure").toBool());
                 if (!issue.isEmpty())
                     return issue;
+                if (entry.toObject().value("protocol").toString() != "vless")
+                    continue;
+                const auto settings = entry.toObject().value("settings").toObject();
+                for (const auto &server : settings.value("vnext").toArray())
+                {
+                    for (const auto &user : server.toObject().value("users").toArray())
+                    {
+                        const auto flow = user.toObject().value("flow").toString();
+                        if (flow.isEmpty())
+                            continue;
+                        const bool vision = flow == "xtls-rprx-vision" || flow == "xtls-rprx-vision-udp443";
+                        if (vision && (support == StreamSupport::V2Ray || support == StreamSupport::LegacyV2Ray))
+                            return QCoreApplication::translate("KernelProfile", "Select Xray to use VLESS Vision.");
+                        if (!vision && support == StreamSupport::ModernXray)
+                            return QCoreApplication::translate("KernelProfile", "This Xray version does not support the selected VLESS flow. "
+                                                                               "Check the server profile before changing it.");
+                    }
+                }
             }
         }
         return {};

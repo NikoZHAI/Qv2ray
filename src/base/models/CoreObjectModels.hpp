@@ -1,6 +1,7 @@
 #pragma once
 #include "3rdparty/QJsonStruct/QJsonIO.hpp"
 #include "3rdparty/QJsonStruct/QJsonStruct.hpp"
+#include "JsonEdit.hpp"
 
 #include <QList>
 #include <QMap>
@@ -307,15 +308,16 @@ namespace Qv2ray::base::objects
         struct TLSObject
         {
             QString serverName;
+            QString fingerprint;
             bool allowInsecure = false;
             bool enableSessionResumption = false;
             bool disableSystemRoot = false;
             QList<QString> alpn;
             QList<QString> pinnedPeerCertificateChainSha256;
             QList<CertificateObject> certificates;
-            JSONSTRUCT_COMPARE(TLSObject, serverName, allowInsecure, enableSessionResumption, disableSystemRoot, alpn,
+            JSONSTRUCT_COMPARE(TLSObject, serverName, fingerprint, allowInsecure, enableSessionResumption, disableSystemRoot, alpn,
                                pinnedPeerCertificateChainSha256, certificates)
-            JSONSTRUCT_REGISTER(TLSObject, F(serverName, allowInsecure, enableSessionResumption, disableSystemRoot, alpn,
+            JSONSTRUCT_REGISTER(TLSObject, F(serverName, fingerprint, allowInsecure, enableSessionResumption, disableSystemRoot, alpn,
                                              pinnedPeerCertificateChainSha256, certificates))
         };
         //
@@ -334,7 +336,7 @@ namespace Qv2ray::base::objects
     } // namespace transfer
     //
     //
-    struct StreamSettingsObject
+    struct StreamSettingsFields
     {
         QString network = "tcp";
         QString security = "none";
@@ -348,10 +350,52 @@ namespace Qv2ray::base::objects
         transfer::DomainSocketObject dsSettings;
         transfer::QuicObject quicSettings;
         transfer::gRPCObject grpcSettings;
-        JSONSTRUCT_COMPARE(StreamSettingsObject, network, security, sockopt, //
+        QJsonObject realitySettings;
+        QJsonObject xhttpSettings;
+        QJsonObject httpupgradeSettings;
+        JSONSTRUCT_COMPARE(StreamSettingsFields, network, security, sockopt, realitySettings, xhttpSettings, httpupgradeSettings,
                            tcpSettings, tlsSettings, xtlsSettings, kcpSettings, wsSettings, httpSettings, dsSettings, quicSettings, grpcSettings)
-        JSONSTRUCT_REGISTER(StreamSettingsObject, F(network, security, sockopt),
+        JSONSTRUCT_REGISTER(StreamSettingsFields, F(network, security, sockopt, realitySettings, xhttpSettings, httpupgradeSettings),
                             F(tcpSettings, tlsSettings, xtlsSettings, kcpSettings, wsSettings, httpSettings, dsSettings, quicSettings, grpcSettings))
+    };
+
+    struct StreamSettingsObject : StreamSettingsFields
+    {
+        void loadJson(const QJsonValue &value)
+        {
+            original = value.toObject();
+            auto fields = original;
+            if (fields.contains("rawSettings") && !fields.contains("tcpSettings"))
+                fields["tcpSettings"] = fields.value("rawSettings");
+            if (fields.contains("splithttpSettings") && !fields.contains("xhttpSettings"))
+                fields["xhttpSettings"] = fields.value("splithttpSettings");
+            StreamSettingsFields::loadJson(fields);
+            initial = projectedFields();
+        }
+
+        static StreamSettingsObject fromJson(const QJsonValue &value)
+        {
+            StreamSettingsObject result;
+            result.loadJson(value);
+            return result;
+        }
+
+        QJsonObject toJson() const
+        {
+            return ApplyEditorChanges(original, initial, projectedFields()).toObject();
+        }
+
+      private:
+        QJsonObject original, initial;
+        QJsonObject projectedFields() const
+        {
+            auto result = StreamSettingsFields::toJson();
+            if (original.contains("rawSettings") && !original.contains("tcpSettings"))
+                result.insert("rawSettings", result.take("tcpSettings"));
+            if (original.contains("splithttpSettings") && !original.contains("xhttpSettings"))
+                result.insert("splithttpSettings", result.take("xhttpSettings"));
+            return result;
+        }
     };
 
     struct FakeDNSObject

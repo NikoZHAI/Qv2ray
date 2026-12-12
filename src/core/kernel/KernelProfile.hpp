@@ -14,7 +14,8 @@ namespace Qv2ray::core::kernel
     {
         Unspecified,
         ModernXray,
-        V2Ray427
+        V2Ray,
+        LegacyV2Ray
     };
 
     struct KernelProfile

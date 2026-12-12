@@ -89,3 +89,45 @@ SCENARIO("Test Parse VMess V1 url", "[ParseVMessV1]")
         }
     }
 }
+
+TEST_CASE("VMess share links preserve transport and TLS choices")
+{
+    QvTestApplication app;
+    QString alias, error;
+    const auto outStream = [](const CONFIGROOT &root) { return QJsonIO::GetValue(root, "outbounds", 0, "streamSettings").toObject(); };
+    QJsonObject input{ { "v", 2 }, { "add", "192.0.2.1" }, { "port", 443 }, { "id", "81798b79-794e-45fa-abe0-1ae17012c2ec" },
+                       { "net", "xhttp" }, { "tls", "tls" }, { "sni", "origin.example" }, { "host", "edge.example" }, { "fp", "chrome" },
+                       { "path", "/test%2Fpath" }, { "mode", "packet-up" }, { "extra", QJsonObject{ { "noGRPCHeader", true } } },
+                       { "alpn", "h2,http/1.1" }, { "scy", "auto" }, { "alterId", "0" } };
+    const auto link = [&] { return "vmess://" + QString::fromLatin1(QJsonDocument(input).toJson(QJsonDocument::Compact).toBase64()); };
+    const auto result = vmess::Deserialize(link(), &alias, &error);
+    REQUIRE(error.isEmpty());
+    const auto stream = outStream(result);
+    REQUIRE(stream.value("network").toString() == "xhttp");
+    const auto tls = stream.value("tlsSettings").toObject();
+    REQUIRE(tls.value("serverName").toString() == "origin.example");
+    REQUIRE(tls.value("fingerprint").toString() == "chrome");
+    REQUIRE(tls.value("alpn").toArray().count() == 2);
+    REQUIRE(stream.value("xhttpSettings").toObject().value("host").toString() == "edge.example");
+    REQUIRE(stream.value("xhttpSettings").toObject().value("extra") == input.value("extra"));
+
+    const auto server = VMessServerObject::fromJson(QJsonIO::GetValue(result, "outbounds", 0, "settings", "vnext", 0));
+    const auto model = StreamSettingsObject::fromJson(stream);
+    const auto encoded = vmess::Serialize(model, server, "test");
+    const auto encodedNew = vmess_new::Serialize(model, server, "test");
+    REQUIRE(outStream(vmess::Deserialize(encoded, &alias, &error)) == stream);
+    REQUIRE(outStream(vmess_new::Deserialize(encodedNew, &alias, &error)) == stream);
+
+    input["net"] = "raw";
+    input["alterId"] = "4";
+    const auto raw = vmess::Deserialize(link(), &alias, &error);
+    REQUIRE(outStream(raw).value("network").toString() == "raw");
+    REQUIRE(QJsonIO::GetValue(raw, "outbounds", 0, "settings", "vnext", 0, "users", 0, "alterId").toInt() == 4);
+    input["net"] = "unknown";
+    REQUIRE(ConvertConfigFromString(link(), &alias, &error).isEmpty());
+    REQUIRE_FALSE(error.isEmpty());
+    input["net"] = "tcp";
+    input["tls"] = "unknown";
+    REQUIRE(ConvertConfigFromString(link(), &alias, &error).isEmpty());
+    REQUIRE_FALSE(error.isEmpty());
+}

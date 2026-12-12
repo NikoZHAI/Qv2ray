@@ -11,6 +11,7 @@ set(QV2RAY_BASE_SOURCES
     #
     ${QV2RAY_BASEDIR_BASE}/JsonHelpers.hpp
     ${QV2RAY_BASEDIR_BASE}/models/CoreObjectModels.hpp
+    ${QV2RAY_BASEDIR_BASE}/models/JsonEdit.hpp
     ${QV2RAY_BASEDIR_BASE}/models/QvComplexConfigModels.hpp
     ${QV2RAY_BASEDIR_BASE}/models/QvConfigIdentifier.hpp
     ${QV2RAY_BASEDIR_BASE}/models/QvCoreSettings.hpp
@@ -76,11 +77,13 @@ set(QV2RAY_BASE_SOURCES
     ${QV2RAY_BASEDIR_CORE}/connection/generation/misc.cpp
     ${QV2RAY_BASEDIR_CORE}/connection/Serialization.cpp
     ${QV2RAY_BASEDIR_CORE}/connection/Serialization.hpp
+    ${QV2RAY_BASEDIR_CORE}/connection/StreamSettings.hpp
     ${QV2RAY_BASEDIR_CORE}/connection/serialization/ss.cpp
     ${QV2RAY_BASEDIR_CORE}/connection/serialization/ssd.cpp
     ${QV2RAY_BASEDIR_CORE}/connection/serialization/vmess.cpp
     ${QV2RAY_BASEDIR_CORE}/connection/serialization/vmess_new.cpp
     ${QV2RAY_BASEDIR_CORE}/connection/serialization/vless.cpp
+    ${QV2RAY_BASEDIR_CORE}/connection/serialization/VlessLink.hpp
     #
     ${QV2RAY_BASEDIR_CORE}/CoreUtils.cpp
     ${QV2RAY_BASEDIR_CORE}/CoreUtils.hpp

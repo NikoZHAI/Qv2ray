@@ -11,27 +11,33 @@ namespace Qv2ray::core::connection
                                                                       QString *newGroup)
         {
             const auto TLSOptionsFilter = [](QJsonObject &conf) {
-                const auto disableSystemRoot = GlobalConfig.advancedConfig.disableSystemRoot;
-                for (const QString &prefix : { "tls", "xtls" })
-                    QJsonIO::SetValue(conf, disableSystemRoot, { "outbounds", 0, "streamSettings", prefix + "Settings", "disableSystemRoot" });
+                const auto security = QJsonIO::GetValue(conf, "outbounds", 0, "streamSettings", "security").toString();
+                if ((security == "tls" || security == "xtls") && GlobalConfig.advancedConfig.disableSystemRoot)
+                    QJsonIO::SetValue(conf, true, { "outbounds", 0, "streamSettings", security + "Settings", "disableSystemRoot" });
             };
 
             QList<std::pair<QString, CONFIGROOT>> connectionConf;
             if (link.startsWith("vmess://") && link.contains("@"))
             {
                 auto conf = vmess_new::Deserialize(link, aliasPrefix, errMessage);
+                if (conf.isEmpty() || !errMessage->isEmpty())
+                    return {};
                 TLSOptionsFilter(conf);
                 connectionConf << std::pair{ *aliasPrefix, conf };
             }
             else if (link.startsWith("vless://"))
             {
                 auto conf = vless::Deserialize(link, aliasPrefix, errMessage);
+                if (conf.isEmpty() || !errMessage->isEmpty())
+                    return {};
                 TLSOptionsFilter(conf);
                 connectionConf << std::pair{ *aliasPrefix, conf };
             }
             else if (link.startsWith("vmess://"))
             {
                 auto conf = vmess::Deserialize(link, aliasPrefix, errMessage);
+                if (conf.isEmpty() || !errMessage->isEmpty())
+                    return {};
                 TLSOptionsFilter(conf);
                 connectionConf << std::pair{ *aliasPrefix, conf };
             }

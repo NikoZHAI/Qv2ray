@@ -32,11 +32,19 @@ TEST_CASE("One version banner selects both the configuration test and startup di
     REQUIRE(legacy->kind == Kind::V2Ray4);
     REQUIRE(legacy->testArguments(path) == QStringList({ "-test", "-config", path }));
     REQUIRE(legacy->runArguments(path) == QStringList({ "--config", path }));
-    REQUIRE(legacy->streamSupport() == StreamSupport::V2Ray427);
+    REQUIRE(legacy->streamSupport() == StreamSupport::LegacyV2Ray);
 
     const auto modern = KernelProfile::parseVersion("V2Ray 5.28.0 (V2Fly)\n");
     REQUIRE(modern);
     REQUIRE(modern->kind == Kind::V2Ray5);
+    REQUIRE(StreamSettingsError(modern->streamSupport(), "grpc").isEmpty());
+    REQUIRE_FALSE(StreamSettingsError(modern->streamSupport(), "xhttp").isEmpty());
+    const auto v433 = KernelProfile::parseVersion("V2Ray 4.33.0 (V2Fly)");
+    REQUIRE(v433);
+    REQUIRE_FALSE(StreamSettingsError(v433->streamSupport(), "grpc").isEmpty());
+    REQUIRE(StreamSettingsError(modern->streamSupport(), "tcp", "reality").contains("REALITY"));
+    REQUIRE(StreamSettingsError(legacy->streamSupport(), "tcp", "reality").contains("REALITY"));
+    REQUIRE(StreamSettingsError(xray->streamSupport(), "tcp", "reality").isEmpty());
     REQUIRE(modern->testArguments(path) == QStringList({ "test", "-c", path }));
     REQUIRE(modern->runArguments(path) == QStringList({ "run", "-config", path }));
     for (const auto output : { "", "Usage: v2ray test", "Qv2ray 2.7.0", "Xray failed", "v2ray 6.3.0", "Xray 1.2bad" })
@@ -60,7 +68,7 @@ TEST_CASE("Version checks close stdin, bound the fallback to one attempt and rej
     const auto v4 = ProbeKernel(path);
     REQUIRE(v4.profile);
     REQUIRE(v4.profile->kind == Kind::V2Ray4);
-    REQUIRE(ConfiguredStreamSupport(path) == StreamSupport::V2Ray427);
+    REQUIRE(ConfiguredStreamSupport(path) == StreamSupport::LegacyV2Ray);
     script("[ \"$1\" = version ] || exit 2\necho 'V2Ray 5.28.0 (V2Fly)'");
     REQUIRE(ConfiguredStreamSupport(path) == StreamSupport::Unspecified);
     const auto v5 = ProbeKernel(path);

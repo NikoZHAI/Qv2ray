@@ -1,6 +1,7 @@
 #include "core/CoreUtils.hpp"
 #include "core/connection/Generation.hpp"
 #include "core/connection/Serialization.hpp"
+#include "core/connection/StreamSettings.hpp"
 #include "utils/QvHelpers.hpp"
 
 #define QV_MODULE_NAME "VMessImporter"
@@ -13,6 +14,8 @@ namespace Qv2ray::core::connection
         // From https://github.com/2dust/v2rayN/wiki/分享链接格式说明(ver-2)
         const QString Serialize(const StreamSettingsObject &transfer, const VMessServerObject &server, const QString &alias)
         {
+            if (server.users.isEmpty())
+                return {};
             QJsonObject vmessUriRoot;
             // Constant
             vmessUriRoot["v"] = 2;
@@ -24,17 +27,32 @@ namespace Qv2ray::core::connection
             const auto scy = server.users.front().security;
             vmessUriRoot["scy"] = (scy == "aes-128-gcm" || scy == "chacha20-poly1305" || scy == "none" || scy == "zero") ? scy : "auto";
             vmessUriRoot["net"] = transfer.network == "http" ? "h2" : transfer.network;
-            vmessUriRoot["tls"] = (transfer.security == "tls" || transfer.security == "xtls") ? "tls" : "none";
+            vmessUriRoot["tls"] = transfer.security.isEmpty() ? QStringLiteral("none") : transfer.security;
             if (transfer.security == "tls")
             {
                 vmessUriRoot["sni"] = transfer.tlsSettings.serverName;
+                if (!transfer.tlsSettings.fingerprint.isEmpty())
+                    vmessUriRoot["fp"] = transfer.tlsSettings.fingerprint;
+                if (!transfer.tlsSettings.alpn.isEmpty())
+                    vmessUriRoot["alpn"] = transfer.tlsSettings.alpn.join(",");
+                if (transfer.tlsSettings.allowInsecure)
+                    vmessUriRoot["allowInsecure"] = true;
             }
             else if (transfer.security == "xtls")
             {
                 vmessUriRoot["sni"] = transfer.xtlsSettings.serverName;
             }
+            else if (transfer.security == "reality")
+            {
+                const auto &reality = transfer.realitySettings;
+                vmessUriRoot["sni"] = reality.value("serverName");
+                vmessUriRoot["fp"] = reality.value("fingerprint");
+                vmessUriRoot["pbk"] = reality.value("password").toString(reality.value("publicKey").toString());
+                vmessUriRoot["sid"] = reality.value("shortId");
+                vmessUriRoot["spx"] = reality.value("spiderX");
+            }
 
-            if (transfer.network == "tcp")
+            if (transfer.network == "tcp" || transfer.network == "raw")
             {
                 vmessUriRoot["type"] = transfer.tcpSettings.header.type;
             }
@@ -66,6 +84,14 @@ namespace Qv2ray::core::connection
             else if (transfer.network == "grpc")
             {
                 vmessUriRoot["path"] = transfer.grpcSettings.serviceName;
+                if (transfer.grpcSettings.multiMode)
+                    vmessUriRoot["mode"] = "multi";
+            }
+            else if (transfer.network == "xhttp" || transfer.network == "splithttp" || transfer.network == "httpupgrade")
+            {
+                const auto &settings = transfer.network == "httpupgrade" ? transfer.httpupgradeSettings : transfer.xhttpSettings;
+                for (const auto field : { "host", "path", "mode", "extra" })
+                    vmessUriRoot[field] = settings.value(field);
             }
 
             if (!vmessUriRoot.contains("type") || vmessUriRoot["type"].toString().isEmpty())
@@ -183,9 +209,6 @@ namespace Qv2ray::core::connection
             //
             // Get Alias (AKA ps) from address and port.
             {
-                // Some idiot vmess:// links are using alterId...
-                aid = vmessConf.contains("aid") ? vmessConf.value("aid").toInt(VMESS_USER_ALTERID_DEFAULT) :
-                                                  vmessConf.value("alterId").toInt(VMESS_USER_ALTERID_DEFAULT);
                 //
                 //
                 __vmess_checker__func(ps, << vmessConf["add"].toVariant().toString() + ":" + vmessConf["port"].toVariant().toString()); //
@@ -203,17 +226,26 @@ namespace Qv2ray::core::connection
                                             << "utp"                                                                                    //
                                             << "wechat-video");                                                                         //
                                                                                                                                         //
-                __vmess_checker__func(net, << "tcp"                                                                                     //
-                                           << "http"                                                                                    //
-                                           << "h2"                                                                                      //
-                                           << "ws"                                                                                      //
-                                           << "kcp"                                                                                     //
-                                           << "quic"                                                                                    //
-                                           << "grpc");                                                                                  //
-                                                                                                                                        //
-                __vmess_checker__func(tls, << "none"                                                                                    //
-                                           << "tls");                                                                                   //
-                                                                                                                                        //
+                // Unknown values must not turn a secured profile into plain TCP.
+                net = vmessConf.value("net").toString().trimmed().toLower();
+                if (net.isEmpty())
+                    net = "tcp";
+                tls = vmessConf.value("tls").toString().trimmed().toLower();
+                if (tls.isEmpty())
+                    tls = "none";
+                if ((vmessConf.contains("net") && !vmessConf.value("net").isString()) ||
+                    !QStringList{ "tcp", "raw", "http", "h2", "ws", "kcp", "quic", "grpc", "xhttp", "splithttp", "httpupgrade" }.contains(net))
+                {
+                    *errMessage = QObject::tr("Unsupported VMess transport. Check the share link.");
+                    return default;
+                }
+                if ((vmessConf.contains("tls") && !vmessConf.value("tls").isString()) ||
+                    !QStringList{ "none", "tls", "xtls", "reality" }.contains(tls))
+                {
+                    *errMessage = QObject::tr("Unsupported VMess security type. Check the share link.");
+                    return default;
+                }
+                sni = vmessConf.value("sni").toString();
                 path = vmessConf.contains("path") ? vmessConf["path"].toVariant().toString() : (net == "quic" ? "" : "/");
                 host = vmessConf.contains("host") ? vmessConf["host"].toVariant().toString() : (net == "quic" ? "none" : "");
             }
@@ -229,7 +261,7 @@ namespace Qv2ray::core::connection
             }
 
             port = vmessConf["port"].toVariant().toInt();
-            aid = vmessConf["aid"].toVariant().toInt();
+            aid = vmessConf.value(vmessConf.contains("aid") ? "aid" : "alterId").toVariant().toInt();
             //
             // Apply the settings.
             // User
@@ -248,7 +280,7 @@ namespace Qv2ray::core::connection
             // Stream Settings
             StreamSettingsObject streaming;
 
-            if (net == "tcp")
+            if (net == "tcp" || net == "raw")
             {
                 streaming.tcpSettings.header.type = type;
             }
@@ -284,6 +316,23 @@ namespace Qv2ray::core::connection
             else if (net == "grpc")
             {
                 streaming.grpcSettings.serviceName = path;
+                streaming.grpcSettings.multiMode = vmessConf.value("mode") == "multi" || vmessConf.value("type") == "multi";
+            }
+            else if (net == "xhttp" || net == "splithttp" || net == "httpupgrade")
+            {
+                auto &settings = net == "httpupgrade" ? streaming.httpupgradeSettings : streaming.xhttpSettings;
+                for (const auto field : { "host", "path", "mode", "extra" })
+                    settings.insert(field, vmessConf.value(field));
+                if (settings.value("extra").isString())
+                {
+                    const auto document = QJsonDocument::fromJson(settings.value("extra").toString().toUtf8());
+                    if (!document.isObject())
+                    {
+                        *errMessage = QObject::tr("XHTTP extra settings must be a JSON object.");
+                        return default;
+                    }
+                    settings["extra"] = document.object();
+                }
             }
 
             streaming.security = tls;
@@ -292,7 +341,23 @@ namespace Qv2ray::core::connection
                 if (sni.isEmpty() && !host.isEmpty())
                     sni = host;
                 streaming.tlsSettings.serverName = sni;
-                streaming.tlsSettings.allowInsecure = false;
+                streaming.tlsSettings.fingerprint = vmessConf.value("fp").toString();
+                const auto alpn = vmessConf.value("alpn").toString();
+                if (!alpn.isEmpty())
+                    streaming.tlsSettings.alpn = alpn.split(",");
+                const auto insecure = vmessConf.value("allowInsecure").toVariant().toString().toLower();
+                streaming.tlsSettings.allowInsecure = insecure == "1" || insecure == "true";
+            }
+            else if (tls == "xtls")
+                streaming.xtlsSettings.serverName = sni;
+            else if (tls == "reality")
+            {
+                auto &settings = streaming.realitySettings;
+                settings["serverName"] = sni;
+                settings.insert("fingerprint", vmessConf.value("fp"));
+                settings.insert("publicKey", vmessConf.value("pbk"));
+                settings.insert("shortId", vmessConf.value("sid"));
+                settings.insert("spiderX", vmessConf.value("spx"));
             }
             //
             // Network type
@@ -300,6 +365,11 @@ namespace Qv2ray::core::connection
             if (net == "h2")
                 net = "http";
             streaming.network = net;
+            if (const auto issue = ValidateClientStream(streaming.toJson()); !issue.isEmpty())
+            {
+                *errMessage = issue;
+                return default;
+            }
             //
             // VMess root config
             OUTBOUNDSETTING vConf;

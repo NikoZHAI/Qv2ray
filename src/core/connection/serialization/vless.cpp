@@ -1,199 +1,148 @@
-#include "core/CoreUtils.hpp"
-#include "core/connection/Generation.hpp"
 #include "core/connection/Serialization.hpp"
-#include "utils/QvHelpers.hpp"
+#include "core/connection/StreamSettings.hpp"
 
-#define QV_MODULE_NAME "VLESSImporter"
+#include <QJsonDocument>
+#include <QUrlQuery>
 
-namespace Qv2ray::core::connection
+namespace Qv2ray::core::connection::serialization::vless
 {
-    namespace serialization::vless
+    CONFIGROOT Deserialize(const QString &str, QString *alias, QString *errMessage)
     {
-        CONFIGROOT Deserialize(const QString &str, QString *alias, QString *errMessage)
+        errMessage->clear();
+        const auto fail = [errMessage](const QString &error) {
+            *errMessage = error;
+            return CONFIGROOT{};
+        };
+        if (!str.startsWith("vless://"))
+            return fail(QObject::tr("VLESS link should start with vless://"));
+        const QUrl url(str);
+        if (!url.isValid())
+            return fail(QObject::tr("Invalid VLESS link."));
+        if (url.host().isEmpty())
+            return fail(QObject::tr("empty host"));
+        if (url.port() <= 0)
+            return fail(QObject::tr("missing port"));
+        if (url.userName().isEmpty())
+            return fail(QObject::tr("missing uuid"));
+
+        // Decode each URI component exactly once, including encoded delimiters
+        // in XHTTP extra, paths, gRPC service names and REALITY spiderX.
+        const QUrlQuery query(url);
+        const auto value = [&query](const QString &key, const QString &fallback = {}) {
+            return query.hasQueryItem(key) ? query.queryItemValue(key, QUrl::FullyDecoded) : fallback;
+        };
+        const auto copy = [&](QJsonObject &object, const QString &param, const QString &key) {
+            if (query.hasQueryItem(param))
+                object.insert(key, value(param));
+        };
+        QJsonObject user{ { "id", url.userName(QUrl::FullyDecoded) }, { "encryption", value("encryption", "none") } };
+        copy(user, "flow", "flow");
+        const QJsonObject server{ { "address", url.host() }, { "port", url.port() }, { "users", QJsonArray{ user } } };
+        QJsonObject stream;
+        const auto type = value("type", "tcp").toLower();
+        if (type != "tcp")
+            stream["network"] = type;
+
+        QJsonObject transport;
+        if (type == "kcp" || type == "quic" || type == "tcp" || type == "raw")
         {
-            // must start with vless://
-            if (!str.startsWith("vless://"))
-            {
-                *errMessage = QObject::tr("VLESS link should start with vless://");
-                return CONFIGROOT();
-            }
-
-            // parse url
-            QUrl url(str);
-            if (!url.isValid())
-            {
-                *errMessage = QObject::tr("link parse failed: %1").arg(url.errorString());
-                return CONFIGROOT();
-            }
-
-            // fetch host
-            const auto hostRaw = url.host();
-            if (hostRaw.isEmpty())
-            {
-                *errMessage = QObject::tr("empty host");
-                return CONFIGROOT();
-            }
-            const auto host = (hostRaw.startsWith('[') && hostRaw.endsWith(']')) ? hostRaw.mid(1, hostRaw.length() - 2) : hostRaw;
-
-            // fetch port
-            const auto port = url.port();
-            if (port == -1)
-            {
-                *errMessage = QObject::tr("missing port");
-                return CONFIGROOT();
-            }
-
-            // fetch remarks
-            const auto remarks = url.fragment();
-            if (!remarks.isEmpty())
-            {
-                *alias = remarks;
-            }
-
-            // fetch uuid
-            const auto uuid = url.userInfo();
-            if (uuid.isEmpty())
-            {
-                *errMessage = QObject::tr("missing uuid");
-                return CONFIGROOT();
-            }
-
-            // initialize QJsonObject with basic info
-            QJsonObject outbound;
-            QJsonObject stream;
-
-            QJsonIO::SetValue(outbound, "vless", "protocol");
-            QJsonIO::SetValue(outbound, host, { "settings", "vnext", 0, "address" });
-            QJsonIO::SetValue(outbound, port, { "settings", "vnext", 0, "port" });
-            QJsonIO::SetValue(outbound, uuid, { "settings", "vnext", 0, "users", 0, "id" });
-
-            // parse query
-            QUrlQuery query(url.query());
-
-            // handle type
-            const auto hasType = query.hasQueryItem("type");
-            const auto type = hasType ? query.queryItemValue("type") : "tcp";
-            if (type != "tcp")
-                QJsonIO::SetValue(stream, type, "network");
-
-            // handle encryption
-            const auto hasEncryption = query.hasQueryItem("encryption");
-            const auto encryption = hasEncryption ? query.queryItemValue("encryption") : "none";
-            QJsonIO::SetValue(outbound, encryption, { "settings", "vnext", 0, "users", 0, "encryption" });
-
-            // type-wise settings
             if (type == "kcp")
+                copy(transport, "seed", "seed");
+            if (type == "quic")
             {
-                const auto hasSeed = query.hasQueryItem("seed");
-                if (hasSeed)
-                    QJsonIO::SetValue(stream, query.queryItemValue("seed"), { "kcpSettings", "seed" });
-
-                const auto hasHeaderType = query.hasQueryItem("headerType");
-                const auto headerType = hasHeaderType ? query.queryItemValue("headerType") : "none";
-                if (headerType != "none")
-                    QJsonIO::SetValue(stream, headerType, { "kcpSettings", "header", "type" });
+                copy(transport, "quicSecurity", "security");
+                copy(transport, "key", "key");
             }
-            else if (type == "http")
+            const auto headerType = value("headerType", "none");
+            if (headerType != "none")
             {
-                const auto hasPath = query.hasQueryItem("path");
-                const auto path = hasPath ? QUrl::fromPercentEncoding(query.queryItemValue("path").toUtf8()) : "/";
-                if (path != "/")
-                    QJsonIO::SetValue(stream, path, { "httpSettings", "path" });
-
-                const auto hasHost = query.hasQueryItem("host");
-                if (hasHost)
-                {
-                    const auto hosts = QJsonArray::fromStringList(query.queryItemValue("host").split(","));
-                    QJsonIO::SetValue(stream, hosts, { "httpSettings", "host" });
-                }
+                QJsonObject header{ { "type", headerType } };
+                if (headerType == "http" && (type == "tcp" || type == "raw") && query.hasQueryItem("host"))
+                    QJsonIO::SetValue(header, QJsonArray::fromStringList(value("host").split(",")), "request", "headers", "Host");
+                transport["header"] = header;
             }
-            else if (type == "ws")
-            {
-                const auto hasPath = query.hasQueryItem("path");
-                const auto path = hasPath ? QUrl::fromPercentEncoding(query.queryItemValue("path").toUtf8()) : "/";
-                if (path != "/")
-                    QJsonIO::SetValue(stream, path, { "wsSettings", "path" });
-
-                const auto hasHost = query.hasQueryItem("host");
-                if (hasHost)
-                {
-                    QJsonIO::SetValue(stream, query.queryItemValue("host"), { "wsSettings", "headers", "Host" });
-                }
-            }
-            else if (type == "quic")
-            {
-                const auto hasQuicSecurity = query.hasQueryItem("quicSecurity");
-                if (hasQuicSecurity)
-                {
-                    const auto quicSecurity = query.queryItemValue("quicSecurity");
-                    QJsonIO::SetValue(stream, quicSecurity, { "quicSettings", "security" });
-
-                    if (quicSecurity != "none")
-                    {
-                        const auto key = query.queryItemValue("key");
-                        QJsonIO::SetValue(stream, key, { "quicSettings", "key" });
-                    }
-
-                    const auto hasHeaderType = query.hasQueryItem("headerType");
-                    const auto headerType = hasHeaderType ? query.queryItemValue("headerType") : "none";
-                    if (headerType != "none")
-                        QJsonIO::SetValue(stream, headerType, { "quicSettings", "header", "type" });
-                }
-            }
-            else if (type == "grpc")
-            {
-                const auto hasServiceName = query.hasQueryItem("serviceName");
-                if (hasServiceName)
-                {
-                    const auto serviceName = QUrl::fromPercentEncoding(query.queryItemValue("serviceName").toUtf8());
-                    QJsonIO::SetValue(stream, serviceName, { "grpcSettings", "serviceName" });
-                }
-
-                const auto hasMode = query.hasQueryItem("mode");
-                if (hasMode)
-                {
-                    const auto multiMode = QUrl::fromPercentEncoding(query.queryItemValue("mode").toUtf8()) == "multi";
-                    QJsonIO::SetValue(stream, multiMode, { "grpcSettings", "multiMode" });
-                }
-            }
-
-            // tls-wise settings
-            const auto hasSecurity = query.hasQueryItem("security");
-            const auto security = hasSecurity ? query.queryItemValue("security") : "none";
-            const auto tlsKey = security == "xtls" ? "xtlsSettings" : "tlsSettings";
-            if (security != "none")
-            {
-                QJsonIO::SetValue(stream, security, "security");
-            }
-            // sni
-            const auto hasSNI = query.hasQueryItem("sni");
-            if (hasSNI)
-            {
-                const auto sni = query.queryItemValue("sni");
-                QJsonIO::SetValue(stream, sni, { tlsKey, "serverName" });
-            }
-            // alpn
-            const auto hasALPN = query.hasQueryItem("alpn");
-            if (hasALPN)
-            {
-                const auto alpnRaw = QUrl::fromPercentEncoding(query.queryItemValue("alpn").toUtf8());
-                const auto alpnArray = QJsonArray::fromStringList(alpnRaw.split(","));
-                QJsonIO::SetValue(stream, alpnArray, { tlsKey, "alpn" });
-            }
-            // xtls-specific
-            if (security == "xtls")
-            {
-                const auto flow = query.queryItemValue("flow");
-                QJsonIO::SetValue(outbound, flow, { "settings", "vnext", 0, "users", 0, "flow" });
-            }
-
-            // assembling config
-            CONFIGROOT root;
-            outbound["streamSettings"] = stream;
-            root["outbounds"] = QJsonArray{ outbound };
-
-            // return
-            return root;
         }
-    } // namespace serialization::vless
-} // namespace Qv2ray::core::connection
+        else if (type == "http" || type == "h2")
+        {
+            copy(transport, "path", "path");
+            if (query.hasQueryItem("host"))
+                transport["host"] = QJsonArray::fromStringList(value("host").split(","));
+        }
+        else if (type == "ws")
+        {
+            copy(transport, "path", "path");
+            if (query.hasQueryItem("host"))
+                transport["headers"] = QJsonObject{ { "Host", value("host") } };
+        }
+        else if (type == "xhttp" || type == "splithttp" || type == "httpupgrade")
+        {
+            copy(transport, "path", "path");
+            copy(transport, "host", "host");
+            if (type != "httpupgrade")
+            {
+                copy(transport, "mode", "mode");
+                if (query.hasQueryItem("extra"))
+                {
+                    const auto extra = QJsonDocument::fromJson(value("extra").toUtf8());
+                    if (!extra.isObject())
+                        return fail(QObject::tr("XHTTP extra settings must be a JSON object."));
+                    transport["extra"] = extra.object();
+                }
+            }
+        }
+        else if (type == "grpc")
+        {
+            copy(transport, "serviceName", "serviceName");
+            copy(transport, "authority", "authority");
+            if (query.hasQueryItem("mode"))
+                transport["multiMode"] = value("mode") == "multi";
+        }
+        if (!transport.isEmpty())
+        {
+            const auto key = type == "h2" ? QStringLiteral("http") : type == "raw" ? QStringLiteral("tcp") : type;
+            stream[key + "Settings"] = transport;
+        }
+
+        const auto security = value("security", "none").toLower();
+        if (security != "none")
+            stream["security"] = security;
+        QJsonObject tls;
+        copy(tls, "sni", "serverName");
+        copy(tls, "fp", "fingerprint");
+        if (!value("alpn").isEmpty())
+            tls["alpn"] = QJsonArray::fromStringList(value("alpn").split(","));
+        if (security == "reality")
+        {
+            copy(tls, "pbk", "publicKey");
+            copy(tls, "sid", "shortId");
+            copy(tls, "spx", "spiderX");
+            copy(tls, "pqv", "mldsa65Verify");
+            stream["realitySettings"] = tls;
+        }
+        else
+        {
+            if (query.hasQueryItem("allowInsecure"))
+            {
+                const auto flag = value("allowInsecure").toLower();
+                if (flag != "0" && flag != "1" && flag != "true" && flag != "false")
+                    return fail(QObject::tr("Invalid allowInsecure value in the VLESS link."));
+                tls["allowInsecure"] = flag == "1" || flag == "true";
+            }
+            copy(tls, "pcs", "pinnedPeerCertSha256");
+            copy(tls, "vcn", "verifyPeerCertByName");
+            if (!tls.isEmpty())
+                stream[security == "xtls" ? "xtlsSettings" : "tlsSettings"] = tls;
+        }
+        if (const auto error = ValidateClientStream(stream); !error.isEmpty())
+            return fail(error);
+
+        const auto remarks = url.fragment(QUrl::FullyDecoded);
+        if (!remarks.isEmpty())
+            *alias = remarks;
+        const QJsonObject settings{ { "vnext", QJsonArray{ server } } };
+        const QJsonObject outbound{ { "protocol", "vless" }, { "settings", settings }, { "streamSettings", stream } };
+        CONFIGROOT root;
+        root["outbounds"] = QJsonArray{ outbound };
+        return root;
+    }
+}

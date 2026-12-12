@@ -1230,6 +1230,10 @@ It cannot be a private address.</source>
         <source>Please use the JsonEditor or reload the plugin.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+      <source>Incompatible stream settings</source>
+      <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>PluginManageWindow</name>
@@ -2401,6 +2405,38 @@ This option may be useful for some desktop environments without tray support.</s
         <source>missing uuid</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+      <source>Invalid VLESS link.</source>
+      <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>XHTTP extra settings must be a JSON object.</source>
+      <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>Invalid allowInsecure value in the VLESS link.</source>
+      <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>Unsupported VMess transport. Check the share link.</source>
+      <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>Unsupported VMess security type. Check the share link.</source>
+      <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>REALITY requires a 43-character Base64URL public key (pbk).</source>
+      <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>The REALITY short ID must be empty or contain up to 8 pairs of hexadecimal digits.</source>
+      <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>Unsupported XHTTP mode. Use auto, packet-up, stream-up or stream-one.</source>
+      <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>Qv2ray::Qv2rayWidgetApplication</name>
@@ -2648,6 +2684,10 @@ Maybe you have downloaded the wrong core?</source>
     <message>
         <source>Could not start the core: %1</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>Could not read the core configuration.</source>
+      <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -3326,6 +3366,34 @@ Maybe you have downloaded the wrong core?</source>
         <source>Incompatible stream settings</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+      <source>Advanced settings are preserved. Use the JSON editor to change fields not shown here.</source>
+      <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>Edit XHTTP extra settings (JSON)</source>
+      <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>Fingerprint</source>
+      <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>Public key (pbk)</source>
+      <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>Short ID (sid)</source>
+      <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>Spider path (spx)</source>
+      <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>Edit server-side REALITY in JSON.</source>
+      <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>w_GroupManager</name>
@@ -3954,8 +4022,20 @@ Maybe you have downloaded the wrong core?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>V2Ray 4.27 does not support the %1 transport. Select a compatible core.</source>
-        <translation type="unfinished"></translation>
+      <source>V2Ray may ignore REALITY and connect without encryption. Select Xray to use this profile.</source>
+      <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>This V2Ray version does not support the %1 transport. Select a compatible core.</source>
+      <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>Select Xray to use VLESS Vision.</source>
+      <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>This Xray version does not support the selected VLESS flow. Check the server profile before changing it.</source>
+      <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -4003,6 +4083,10 @@ Maybe you have downloaded the wrong core?</source>
     <message>
         <source>Custom TLS trust settings are unsupported for TUN</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+      <source>Unsupported TLS fingerprint for TUN</source>
+      <translation type="unfinished"></translation>
     </message>
 </context>
 </TS>
