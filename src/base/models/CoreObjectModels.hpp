@@ -2,6 +2,7 @@
 #include "3rdparty/QJsonStruct/QJsonIO.hpp"
 #include "3rdparty/QJsonStruct/QJsonStruct.hpp"
 #include "JsonEdit.hpp"
+#include "WebSocketHost.hpp"
 
 #include <QList>
 #include <QMap>
@@ -234,12 +235,13 @@ namespace Qv2ray::base::objects
         struct WebSocketObject
         {
             QString path = "/";
+            QString host;
             QMap<QString, QString> headers;
             int maxEarlyData = 0;
             bool useBrowserForwarding = false;
             QString earlyDataHeaderName;
-            JSONSTRUCT_COMPARE(WebSocketObject, path, headers, maxEarlyData, useBrowserForwarding, earlyDataHeaderName)
-            JSONSTRUCT_REGISTER(WebSocketObject, F(path, headers, maxEarlyData, useBrowserForwarding, earlyDataHeaderName))
+            JSONSTRUCT_COMPARE(WebSocketObject, path, host, headers, maxEarlyData, useBrowserForwarding, earlyDataHeaderName)
+            JSONSTRUCT_REGISTER(WebSocketObject, F(path, host, headers, maxEarlyData, useBrowserForwarding, earlyDataHeaderName))
         };
         //
         //

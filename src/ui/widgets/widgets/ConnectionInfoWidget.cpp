@@ -79,9 +79,13 @@ void ConnectionInfoWidget::ShowDetails(const ConnectionGroupPair &_identifier)
     stackedWidget->setCurrentIndex(isConnection ? INDEX_CONNECTION : INDEX_GROUP);
     if (isConnection)
     {
-        auto shareLink = ConvertConfigToString(_identifier);
+        QString shareError;
+        const auto shareLink = ConvertConfigToString(_identifier, true, &shareError);
         //
         shareLinkTxt->setText(shareLink);
+        shareLinkTxt->setPlaceholderText(shareError);
+        shareLinkTxt->setToolTip(shareError);
+        qrLabel->setToolTip(shareError);
         protocolLabel->setText(GetConnectionProtocolString(connectionId));
         //
         groupLabel->setText(GetDisplayName(groupId, 175));
@@ -92,12 +96,16 @@ void ConnectionInfoWidget::ShowDetails(const ConnectionGroupPair &_identifier)
         //
         shareLinkTxt->setCursorPosition(0);
         auto isDarkTheme = GlobalConfig.uiConfig.useDarkTheme;
-        qrPixmap = QPixmap::fromImage(EncodeQRCode(shareLink, qrLabel->width() * devicePixelRatio()));
-        //
-        qrPixmapBlured = BlurImage(ColorizeImage(qrPixmap, isDarkTheme ? QColor(Qt::black) : QColor(Qt::white), 0.7), 35);
+        qrPixmap = {};
+        qrPixmapBlured = {};
+        if (!shareLink.isEmpty() && !IsComplexConfig(connectionId))
+        {
+            qrPixmap = QPixmap::fromImage(EncodeQRCode(shareLink, qrLabel->width() * devicePixelRatio()));
+            qrPixmapBlured = BlurImage(ColorizeImage(qrPixmap, isDarkTheme ? QColor(Qt::black) : QColor(Qt::white), 0.7), 35);
+        }
         //
         isRealPixmapShown = false;
-        qrLabel->setPixmap(IsComplexConfig(connectionId) ? QPixmap(":/assets/icons/qv2ray.png") : qrPixmapBlured);
+        qrLabel->setPixmap(qrPixmap.isNull() ? QPixmap(":/assets/icons/qv2ray.png") : qrPixmapBlured);
         qrLabel->setScaledContents(true);
 #ifdef Q_OS_MACOS
         if (IsQvAio())
@@ -114,9 +122,15 @@ void ConnectionInfoWidget::ShowDetails(const ConnectionGroupPair &_identifier)
             connectBtn->setIcon(QIcon(QV2RAY_COLORSCHEME_FILE("start")));
         groupNameLabel->setText(GetDisplayName(groupId));
         QStringList shareLinks;
+        int conflicts = 0;
         for (const auto &connection : ConnectionManager->GetConnections(groupId))
         {
-            shareLinks << ConvertConfigToString({ connection, groupId }, !GlobalConfig.uiConfig.useOldShareLinkFormat);
+            QString error;
+            const auto link = ConvertConfigToString({ connection, groupId }, !GlobalConfig.uiConfig.useOldShareLinkFormat, &error);
+            if (!error.isEmpty())
+                ++conflicts;
+            else
+                shareLinks << link;
         }
         //
         auto complexCount = shareLinks.removeAll(QV2RAY_SERIALIZATION_COMPLEX_CONFIG_PLACEHOLDER);
@@ -126,6 +140,8 @@ void ConnectionInfoWidget::ShowDetails(const ConnectionGroupPair &_identifier)
             shareLinks << "# " + tr("(Ignored %n complex config(s))", "", complexCount);
         }
         //
+        if (conflicts)
+            shareLinks << "# " + tr("Skipped %1 nodes with conflicting WebSocket Host values.").arg(conflicts);
         groupShareTxt->setPlainText(shareLinks.join(NEWLINE));
         const auto &groupMetaData = ConnectionManager->GetGroupMetaObject(groupId);
         groupSubsLinkTxt->setText(groupMetaData.isSubscription ? groupMetaData.subscriptionOption.address : tr("Not a subscription"));
@@ -245,9 +261,9 @@ bool ConnectionInfoWidget::eventFilter(QObject *object, QEvent *event)
         if (!groupSubsLinkTxt->hasSelectedText())
             groupSubsLinkTxt->selectAll();
     }
-    else if (qrLabel->underMouse() && event->type() == QEvent::MouseButtonRelease)
+    else if (!qrPixmap.isNull() && qrLabel->underMouse() && event->type() == QEvent::MouseButtonRelease)
     {
-        qrLabel->setPixmap(IsComplexConfig(connectionId) ? QPixmap(":/assets/icons/qv2ray.png") : (isRealPixmapShown ? qrPixmapBlured : qrPixmap));
+        qrLabel->setPixmap(isRealPixmapShown ? qrPixmapBlured : qrPixmap);
         isRealPixmapShown = !isRealPixmapShown;
     }
 

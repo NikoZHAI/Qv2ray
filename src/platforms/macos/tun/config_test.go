@@ -271,3 +271,36 @@ func TestXrayEditorStreamsStayWithinTUNPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestWebSocketHostAliasesAndConflicts(t *testing.T) {
+	for _, tc := range []struct {
+		name, hostFields string
+		valid            bool
+	}{
+		{"standalone", `"host":"edge.example","headers":{"X-Keep":"test"}`, true},
+		{"header", `"headers":{"hOsT":"edge.example","X-Keep":"test"}`, true},
+		{"identical", `"host":"edge.example","headers":{"host":"edge.example","Host":"edge.example","X-Keep":"test"}`, true},
+		{"conflicting", `"host":"edge.example","headers":{"Host":"other.example"}`, false},
+		{"conflicting header case", `"headers":{"HOST":"edge.example","hOsT":"other.example"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			profile := strings.Replace(testProfile, `"headers": {"Host": "ws.example"}`, tc.hostFields, 1)
+			profile = strings.Replace(profile, `"security": "tls",`, `"security":"tls","tlsSettings":{"serverName":"origin.example"},`, 1)
+			node, err := ParseProfile([]byte(profile))
+			if !tc.valid {
+				if err == nil || !strings.Contains(err.Error(), "Conflicting WebSocket Host") {
+					t.Fatalf("expected a WebSocket Host error, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			ws := node.stream["wsSettings"].(object)
+			headers := ws["headers"].(map[string]string)
+			if ws["host"] != "edge.example" || len(headers) != 1 || headers["X-Keep"] != "test" || node.stream["tlsSettings"].(object)["serverName"] != "origin.example" {
+				t.Fatal("incorrect Host, TLS SNI or custom headers")
+			}
+		})
+	}
+}

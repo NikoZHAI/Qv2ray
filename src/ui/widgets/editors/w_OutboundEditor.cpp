@@ -158,6 +158,7 @@ void OutboundEditor::accept()
     resultConfig = generateConnectionJson();
     if (originalConfig.value("protocol").toString() == outboundType)
         resultConfig = OUTBOUND(ApplyEditorChanges(originalConfig, initialForm, resultConfig).toObject());
+    MergeWebSocketHosts(resultConfig);
     const auto support = kernel::ConfiguredStreamSupport(GlobalConfig.kernelConfig.KernelPath());
     auto issue = kernel::ConfigStreamError(support, QJsonObject{ { "outbounds", QJsonArray{ resultConfig } } });
     if (issue.isEmpty())

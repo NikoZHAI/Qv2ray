@@ -39,7 +39,9 @@ namespace Qv2ray::core::connection::serialization::vless
         copy(user, "flow", "flow");
         const QJsonObject server{ { "address", url.host() }, { "port", url.port() }, { "users", QJsonArray{ user } } };
         QJsonObject stream;
-        const auto type = value("type", "tcp").toLower();
+        auto type = value("type", "tcp").toLower();
+        if (IsWebSocket(type))
+            type = "ws";
         if (type != "tcp")
             stream["network"] = type;
 

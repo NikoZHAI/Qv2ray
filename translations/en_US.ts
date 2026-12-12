@@ -226,6 +226,10 @@
             <numerusform>(Ignored %n complex configs)</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Skipped %1 nodes with conflicting WebSocket Host values.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>ConnectionItemWidget</name>
@@ -2481,6 +2485,10 @@ This option may be useful for some desktop environments without tray support.</s
         <source>Invalid connection entry %1.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Conflicting WebSocket Host values. Keep only one Host in the node settings.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>Qv2ray::Qv2rayWidgetApplication</name>
@@ -3533,6 +3541,10 @@ Maybe you have downloaded the wrong core?</source>
     <message>
       <source>Edit server-side REALITY in JSON.</source>
       <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Enter each WebSocket header as Name|Value.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

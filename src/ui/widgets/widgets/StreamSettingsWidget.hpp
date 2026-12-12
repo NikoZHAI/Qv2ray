@@ -88,6 +88,8 @@ class StreamSettingsWidget
     void updateCompatibility();
     void showSecurityFields();
     const bool outbound;
+    bool useStandaloneWsHost = false;
+    QString wsHeaderError;
     Qv2ray::core::kernel::StreamSupport support;
     StreamSettingsObject stream;
 };

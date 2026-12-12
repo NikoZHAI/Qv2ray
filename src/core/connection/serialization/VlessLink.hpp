@@ -1,4 +1,5 @@
 #pragma once
+#include "src/base/models/WebSocketHost.hpp"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -41,7 +42,9 @@ namespace Qv2ray::core::connection::serialization::vless
         };
         copy(user, "encryption", "encryption");
         copy(user, "flow", "flow");
-        const auto network = stream.value("network").toString("tcp");
+        auto network = stream.value("network").toString("tcp");
+        if (base::objects::IsWebSocket(network))
+            network = "ws";
         if (network != "tcp")
             add("type", network);
         const auto key = network == "h2" ? QStringLiteral("http") : network;
@@ -70,12 +73,18 @@ namespace Qv2ray::core::connection::serialization::vless
                  network == "httpupgrade")
         {
             copy(transport, "path", "path");
-            if (transport.value("host").isArray())
+            if (network == "ws")
+            {
+                const auto host = base::objects::WebSocketHost::read(transport);
+                if (host.conflict)
+                    return {};
+                if (!host.value.isEmpty())
+                    add("host", host.value);
+            }
+            else if (transport.value("host").isArray())
                 add("host", list(transport.value("host")));
             else if (transport.contains("host"))
                 copy(transport, "host", "host");
-            else if (network == "ws")
-                copy(transport.value("headers").toObject(), "Host", "host");
             copy(transport, "mode", "mode");
             if (transport.value("extra").isObject())
                 add("extra", QString::fromUtf8(QJsonDocument(transport.value("extra").toObject()).toJson(QJsonDocument::Compact)));

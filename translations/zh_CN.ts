@@ -231,6 +231,10 @@
         <numerusform>（忽略 %n 个复杂配置）</numerusform>
       </translation>
     </message>
+    <message>
+      <source>Skipped %1 nodes with conflicting WebSocket Host values.</source>
+      <translation>已跳过 %1 个 WebSocket Host 冲突的节点。</translation>
+    </message>
   </context>
   <context>
     <name>ConnectionItemWidget</name>
@@ -2565,6 +2569,10 @@ This option may be useful for some desktop environments without tray support.</s
       <source>Invalid connection entry %1.</source>
       <translation>节点 %1 的索引条目无效。</translation>
     </message>
+    <message>
+      <source>Conflicting WebSocket Host values. Keep only one Host in the node settings.</source>
+      <translation>WebSocket Host 存在冲突，请在节点设置中只保留一个 Host 值。</translation>
+    </message>
   </context>
   <context>
     <name>Qv2ray::Qv2rayWidgetApplication</name>
@@ -3617,6 +3625,10 @@ Maybe you have downloaded the wrong core?</source>
     <message>
       <source>Edit server-side REALITY in JSON.</source>
       <translation>请使用 JSON 编辑器配置服务端 REALITY。</translation>
+    </message>
+    <message>
+      <source>Enter each WebSocket header as Name|Value.</source>
+      <translation>请按「名称|值」的格式逐行输入 WebSocket 请求头。</translation>
     </message>
   </context>
   <context>

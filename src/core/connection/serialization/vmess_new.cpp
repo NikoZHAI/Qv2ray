@@ -47,6 +47,8 @@ namespace Qv2ray::core::connection
                     else
                         net = _protocol;
                 }
+                if (IsWebSocket(net))
+                    net = "ws";
                 if (!NetworkType.contains(net))
                 {
                     *errMessage = QObject::tr("Invalid streamSettings protocol: ") + net;
@@ -97,7 +99,8 @@ namespace Qv2ray::core::connection
                 }
                 else if (net == "ws")
                 {
-                    stream.wsSettings.headers["Host"] = getQueryValue("host", "");
+                    if (!getQueryValue("host", "").isEmpty())
+                        stream.wsSettings.headers["Host"] = getQueryValue("host", "");
                     stream.wsSettings.path = getQueryValue("path", "/");
                 }
                 else if (net == "kcp")
@@ -189,12 +192,15 @@ namespace Qv2ray::core::connection
                     query.addQueryItem("host", stream.httpSettings.host.first());
                 query.addQueryItem("path", stream.httpSettings.path.isEmpty() ? "/" : stream.httpSettings.path);
             }
-            else if (stream.network == "ws")
+            else if (IsWebSocket(stream.network))
             {
-                if (stream.wsSettings.headers.contains("Host") && !stream.wsSettings.headers["Host"].isEmpty())
-                    query.addQueryItem("host", stream.wsSettings.headers["Host"]);
+                const auto host = WebSocketHost::read(stream.wsSettings.toJson());
+                if (host.conflict)
+                    return {};
+                if (!host.value.isEmpty())
+                    query.addQueryItem("host", QUrl::toPercentEncoding(host.value));
                 if (!stream.wsSettings.path.isEmpty() && stream.wsSettings.path != "/")
-                    query.addQueryItem("path", stream.wsSettings.path);
+                    query.addQueryItem("path", QUrl::toPercentEncoding(stream.wsSettings.path));
             }
             else if (stream.network == "kcp")
             {
@@ -233,7 +239,7 @@ namespace Qv2ray::core::connection
             {
                 return {};
             }
-            auto protocol = stream.network;
+            auto protocol = IsWebSocket(stream.network) ? QStringLiteral("ws") : stream.network;
             if (stream.security == "tls")
             {
                 protocol += "+tls";

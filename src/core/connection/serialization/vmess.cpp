@@ -66,14 +66,13 @@ namespace Qv2ray::core::connection
                 vmessUriRoot["host"] = transfer.quicSettings.security;
                 vmessUriRoot["path"] = transfer.quicSettings.key;
             }
-            else if (transfer.network == "ws")
+            else if (IsWebSocket(transfer.network))
             {
-                auto x = transfer.wsSettings.headers;
-                auto host = x.contains("host");
-                auto CapHost = x.contains("Host");
-                auto realHost = host ? x["host"] : (CapHost ? x["Host"] : "");
-                //
-                vmessUriRoot["host"] = realHost;
+                const auto host = WebSocketHost::read(transfer.wsSettings.toJson());
+                if (host.conflict)
+                    return {};
+                vmessUriRoot["net"] = "ws";
+                vmessUriRoot["host"] = host.value;
                 vmessUriRoot["path"] = transfer.wsSettings.path;
             }
             else if (transfer.network == "h2" || transfer.network == "http")
@@ -228,6 +227,8 @@ namespace Qv2ray::core::connection
                                                                                                                                         //
                 // Unknown values must not turn a secured profile into plain TCP.
                 net = vmessConf.value("net").toString().trimmed().toLower();
+                if (IsWebSocket(net))
+                    net = "ws";
                 if (net.isEmpty())
                     net = "tcp";
                 tls = vmessConf.value("tls").toString().trimmed().toLower();
@@ -338,7 +339,7 @@ namespace Qv2ray::core::connection
             streaming.security = tls;
             if (tls == "tls")
             {
-                if (sni.isEmpty() && !host.isEmpty())
+                if (net != "ws" && sni.isEmpty() && !host.isEmpty())
                     sni = host;
                 streaming.tlsSettings.serverName = sni;
                 streaming.tlsSettings.fingerprint = vmessConf.value("fp").toString();

@@ -76,23 +76,36 @@ namespace Qv2ray::core::connection
             return connectionConf;
         }
 
-        const QString ConvertConfigToString(const ConnectionGroupPair &identifier, bool isSip002)
+        const QString ConvertConfigToString(const ConnectionGroupPair &identifier, bool isSip002, QString *error)
         {
+            if (error)
+                error->clear();
             auto alias = GetDisplayName(identifier.connectionId);
             if (IsComplexConfig(identifier.connectionId))
             {
                 return QV2RAY_SERIALIZATION_COMPLEX_CONFIG_PLACEHOLDER;
             }
             auto server = ConnectionManager->GetConnectionRoot(identifier.connectionId);
-            return ConvertConfigToString(alias, GetDisplayName(identifier.groupId), server, isSip002);
+            return ConvertConfigToString(alias, GetDisplayName(identifier.groupId), server, isSip002, error);
         }
 
-        const QString ConvertConfigToString(const QString &alias, const QString &groupName, const CONFIGROOT &server, bool isSip002)
+        const QString ConvertConfigToString(const QString &alias, const QString &groupName, const CONFIGROOT &server, bool isSip002, QString *error)
         {
+            if (error)
+                error->clear();
+            if (server.value("outbounds").toArray().isEmpty())
+                return {};
             const auto outbound = OUTBOUND(server["outbounds"].toArray().first().toObject());
             const auto type = outbound["protocol"].toString();
             const auto settings = outbound["settings"].toObject();
             const auto streamSettings = outbound["streamSettings"].toObject();
+            if (IsWebSocket(streamSettings.value("network").toString()) &&
+                WebSocketHost::read(streamSettings.value("wsSettings").toObject()).conflict)
+            {
+                if (error)
+                    *error = WebSocketHost::warning();
+                return {};
+            }
 
             QString sharelink;
 

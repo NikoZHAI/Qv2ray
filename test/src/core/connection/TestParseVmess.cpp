@@ -131,3 +131,64 @@ TEST_CASE("VMess share links preserve transport and TLS choices")
     REQUIRE(ConvertConfigFromString(link(), &alias, &error).isEmpty());
     REQUIRE_FALSE(error.isEmpty());
 }
+
+TEST_CASE("Both VMess link formats preserve the effective WebSocket Host, SNI and escaped path independently")
+{
+    QvTestApplication app;
+    const auto source = QJsonDocument::fromJson(R"({
+        "outbounds":[{"protocol":"vmess","settings":{"vnext":[{"address":"192.0.2.1","port":443,
+            "users":[{"id":"81798b79-794e-45fa-abe0-1ae17012c2ec","security":"auto"}]}]},
+            "streamSettings":{"network":"ws","security":"tls","tlsSettings":{"serverName":"origin.example"}}}]
+    })").object();
+    const QString path = "/a%2Fb?ed=512&name=x+y";
+    for (bool legacy : { false, true })
+    {
+        GlobalConfig.uiConfig.useOldShareLinkFormat = legacy;
+        for (const auto &key : { QString("direct"), QString("host"), QString("Host"), QString("hOsT"), QString("both") })
+        {
+            INFO("legacy = " << legacy << " field = " << key.toStdString());
+            CONFIGROOT root(source);
+            QJsonObject headers{ { "X-Keep", "original" } };
+            QJsonObject ws{ { "path", path } };
+            if (key == "direct" || key == "both")
+                ws["host"] = "edge.example:8443";
+            if (key != "direct")
+                headers[key == "both" ? "Host" : key] = "edge.example:8443";
+            ws["headers"] = headers;
+            QJsonIO::SetValue(root, ws, "outbounds", 0, "streamSettings", "wsSettings");
+            QString alias, error;
+            const auto link = ConvertConfigToString("example", "test", root, true, &error);
+            REQUIRE(error.isEmpty());
+            REQUIRE(link.startsWith("vmess://"));
+            const auto parsed = ConvertConfigFromString(link, &alias, &error);
+            REQUIRE(error.isEmpty());
+            REQUIRE(parsed.size() == 1);
+            const auto stream = QJsonIO::GetValue(parsed.first().second, "outbounds", 0, "streamSettings").toObject();
+            const auto saved = stream.value("wsSettings").toObject();
+            REQUIRE(WebSocketHost::read(saved).value == "edge.example:8443");
+            REQUIRE(saved.value("path").toString() == path);
+            REQUIRE(stream.value("tlsSettings").toObject().value("serverName").toString() == "origin.example");
+            auto outbound = root.value("outbounds").toArray().first().toObject();
+            MergeWebSocketHosts(outbound);
+            const auto merged = QJsonIO::GetValue(outbound, "streamSettings", "wsSettings").toObject();
+            REQUIRE(WebSocketHost::read(merged).value == "edge.example:8443");
+            REQUIRE(merged.value("headers").toObject().value("X-Keep").toString() == "original");
+            if (key == "both")
+                REQUIRE_FALSE(merged.value("headers").toObject().contains("Host"));
+        }
+        CONFIGROOT noSNI(source);
+        QJsonIO::SetValue(noSNI, QString(), "outbounds", 0, "streamSettings", "tlsSettings", "serverName");
+        QJsonIO::SetValue(noSNI, "edge.example:8443", "outbounds", 0, "streamSettings", "wsSettings", "host");
+        QString name, noSniError;
+        const auto savedLink = ConvertConfigToString("no-sni", "test", noSNI);
+        const auto restored = ConvertConfigFromString(savedLink, &name, &noSniError);
+        REQUIRE(restored.size() == 1);
+        REQUIRE(QJsonIO::GetValue(restored.first().second, "outbounds", 0, "streamSettings", "tlsSettings", "serverName").toString().isEmpty());
+        CONFIGROOT bad(source);
+        const QJsonObject conflict{ { "host", "edge.example" }, { "headers", QJsonObject{ { "hOSt", "other.example" } } } };
+        QJsonIO::SetValue(bad, conflict, "outbounds", 0, "streamSettings", "wsSettings");
+        QString error;
+        REQUIRE(ConvertConfigToString("example", "test", bad, true, &error).isEmpty());
+        REQUIRE(error.contains("WebSocket Host"));
+    }
+}

@@ -80,10 +80,11 @@ INBOUND InboundEditor::OpenEditor()
     int resultCode = this->exec();
     if (resultCode != QDialog::Accepted)
         return original;
-    const auto edited = getResult();
-    if (original.value("protocol").toString() != inboundProtocol)
-        return edited;
-    return INBOUND(ApplyEditorChanges(original, initialForm, edited).toObject());
+    auto edited = getResult();
+    if (original.value("protocol").toString() == inboundProtocol)
+        edited = INBOUND(ApplyEditorChanges(original, initialForm, edited).toObject());
+    MergeWebSocketHosts(edited);
+    return edited;
 }
 
 void InboundEditor::accept()

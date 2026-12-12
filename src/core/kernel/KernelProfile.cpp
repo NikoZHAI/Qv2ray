@@ -163,6 +163,9 @@ namespace Qv2ray::core::kernel
             for (const auto &entry : root.value(section).toArray())
             {
                 const auto stream = entry.toObject().value("streamSettings").toObject();
+                if (base::objects::IsWebSocket(stream.value("network").toString()) &&
+                    base::objects::WebSocketHost::read(stream.value("wsSettings").toObject()).conflict)
+                    return base::objects::WebSocketHost::warning();
                 const auto issue = StreamSettingsError(support, stream.value("network").toString(), stream.value("security").toString(),
                                                        stream.value("tlsSettings").toObject().value("allowInsecure").toBool());
                 if (!issue.isEmpty())

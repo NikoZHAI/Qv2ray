@@ -1,5 +1,6 @@
 #include "QvTunClient.hpp"
 #include "QvAio.hpp"
+#include "base/models/WebSocketHost.hpp"
 #include <QFile>
 #include <QCoreApplication>
 #include <sys/sysctl.h>
@@ -30,6 +31,8 @@ namespace Qv2ray::platforms::macos
 
         QString profileMessage(const QString &message)
         {
+            if (message == "Conflicting WebSocket Host values. Keep only one Host in the node settings.")
+                return base::objects::WebSocketHost::warning();
             // The daemon sends fixed, credential-free validation messages.
             // Preserve diagnostics from other service versions verbatim.
             static const char *const known[] = {

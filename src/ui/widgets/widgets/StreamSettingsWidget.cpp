@@ -79,7 +79,9 @@ void StreamSettingsWidget::updateCompatibility()
     advancedHint->setVisible(!knownNetwork || securityTypeCB->currentIndex() > 3 || (!outbound && stream.security == "reality"));
     // A legacy node may need to turn this off. Never offer to turn it on.
     allowInsecureCB->setEnabled(allowInsecureCB->isChecked());
-    const auto issue = StreamSettingsError(support, stream.network, stream.security, stream.tlsSettings.allowInsecure);
+    auto issue = StreamSettingsError(support, stream.network, stream.security, stream.tlsSettings.allowInsecure);
+    if (issue.isEmpty() && IsWebSocket(stream.network))
+        issue = wsHeaderError;
     compatibilityLabel->setText(issue);
     compatibilityLabel->setVisible(!issue.isEmpty());
 }
@@ -146,10 +148,23 @@ void StreamSettingsWidget::SetStreamObject(const StreamSettingsObject &sso)
     }
     // WS
     {
+        const QSignalBlocker block(wsHeadersTxt);
         wsPathTxt->setText(stream.wsSettings.path);
+        useStandaloneWsHost = !stream.wsSettings.host.isEmpty();
+        const auto host = WebSocketHost::read(stream.wsSettings.toJson());
+        wsHeaderError = host.conflict ? WebSocketHost::warning() : QString{};
         QString wsHeaders;
+        if (useStandaloneWsHost)
+            wsHeaders = "Host|" + stream.wsSettings.host + NEWLINE;
+        bool listedHost = useStandaloneWsHost;
         for (const auto &[key, value] : stream.wsSettings.headers.toStdMap())
         {
+            if (WebSocketHost::isHeader(key))
+            {
+                if ((listedHost && !host.conflict) || value.isEmpty())
+                    continue;
+                listedHost = true;
+            }
             wsHeaders = wsHeaders % key % "|" % value % NEWLINE;
         }
         wsHeadersTxt->setPlainText(wsHeaders);
@@ -216,24 +231,39 @@ void StreamSettingsWidget::on_httpHostTxt_textChanged()
 void StreamSettingsWidget::on_wsHeadersTxt_textChanged()
 {
     const auto headers = SplitLines(wsHeadersTxt->toPlainText());
-    stream.wsSettings.headers.clear();
+    QMap<QString, QString> parsed;
+    WebSocketHost host;
+    wsHeaderError.clear();
     for (const auto &header : headers)
     {
         if (header.isEmpty())
             continue;
-
-        if (!header.contains("|"))
+        const auto index = header.indexOf('|');
+        const auto key = header.left(index).trimmed();
+        if (index <= 0 || key.isEmpty())
         {
-            LOG("Header missing '|' separator");
-            RED(wsHeadersTxt);
-            return;
+            wsHeaderError = tr("Enter each WebSocket header as Name|Value.");
+            break;
         }
-
-        const auto index = header.indexOf("|");
-        auto key = header.left(index);
-        auto value = header.right(header.length() - index - 1);
-        stream.wsSettings.headers[key] = value;
+        const auto value = header.mid(index + 1);
+        if (WebSocketHost::isHeader(key))
+            host.add(value);
+        else
+            parsed.insert(key, value);
     }
+    if (host.conflict)
+        wsHeaderError = WebSocketHost::warning();
+    updateCompatibility();
+    if (!wsHeaderError.isEmpty())
+    {
+        RED(wsHeadersTxt);
+        return;
+    }
+    if (useStandaloneWsHost)
+        stream.wsSettings.host = host.value;
+    else if (!host.value.isEmpty())
+        parsed.insert("Host", host.value);
+    stream.wsSettings.headers = parsed;
     BLACK(wsHeadersTxt);
 }
 

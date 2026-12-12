@@ -233,8 +233,8 @@ func ParseProfile(data []byte) (Node, error) {
 		}
 		for name, value := range ws.Headers {
 			if strings.EqualFold(name, "Host") {
-				if foundHost {
-					return Node{}, errors.New("WebSocket Host is specified more than once")
+				if foundHost && value != host {
+					return Node{}, errors.New("Conflicting WebSocket Host values. Keep only one Host in the node settings.")
 				}
 				foundHost = true
 				host = value
