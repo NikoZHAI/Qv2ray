@@ -228,14 +228,15 @@ void ImportConfigWindow::on_beginImportBtn_clicked()
                 QString newGroupName;
                 const auto config = ConvertConfigFromString(link, &aliasPrefix, &errMessage, &newGroupName);
 
-                // If the config is empty or we have any err messages.
-                if (config.isEmpty() || !errMessage.isEmpty())
+                if (config.isEmpty())
                 {
                     // To prevent duplicated values.
                     linkErrors[link] = QSTRN(linkErrors.count() + 1) + ": " + errMessage;
                     continue;
                 }
-                else if (newGroupName.isEmpty())
+                if (!errMessage.isEmpty())
+                    QvMessageBoxWarn(this, tr("Some nodes were skipped"), errMessage);
+                if (newGroupName.isEmpty())
                 {
                     for (const auto &conf : config)
                     {
@@ -271,11 +272,13 @@ void ImportConfigWindow::on_beginImportBtn_clicked()
         {
             QString errorMsg;
             const auto root = ConvertConfigFromString(qrCodeLinkTxt->text(), &aliasPrefix, &errorMsg);
-            if (!errorMsg.isEmpty())
+            if (root.isEmpty())
             {
                 QvMessageBoxWarn(this, tr("Failed to import connection"), errorMsg);
-                break;
+                return;
             }
+            if (!errorMsg.isEmpty())
+                QvMessageBoxWarn(this, tr("Some nodes were skipped"), errorMsg);
             for (const auto &conf : root)
             {
                 connectionsToExistingGroup[GroupId{ groupCombo->currentData().toString() }].insert(conf.first, conf.second);

@@ -11,6 +11,7 @@ namespace Qv2ray::core::handler::subscription
         QString source;
         ConnectionId id = NullConnectionId;
         int position = 0;
+        int item = 0;
         bool ambiguous = false;
     };
 

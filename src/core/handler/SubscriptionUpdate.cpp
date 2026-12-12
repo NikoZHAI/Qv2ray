@@ -52,7 +52,7 @@ namespace Qv2ray::core::handler
                 if (!errors.at(i).isEmpty() && !rejected.contains(owners.at(i)))
                     rejected[owners.at(i)] = errors.at(i);
             for (auto it = rejected.cbegin(); it != rejected.cend(); ++it)
-                result.reject(nodes.at(it.key()).position, it.value());
+                result.reject(nodes.at(it.key()).position, it.value(), nodes.at(it.key()).item);
             for (auto it = rejected.cend(); it != rejected.cbegin();)
                 nodes.removeAt((--it).key());
         }
@@ -180,10 +180,10 @@ namespace Qv2ray::core::handler
                 ++sourceCounts[record.sourceId];
         QList<Node> incoming;
         int excluded = 0;
-        auto add = [&](QString name, const CONFIGROOT &root, const QString &source, int position) {
+        auto add = [&](QString name, const CONFIGROOT &root, const QString &source, int position, int item = 0) {
             if (const auto issue = connection::ValidateSubscriptionNode(root); !issue.isEmpty())
             {
-                result.reject(position, issue);
+                result.reject(position, issue, item);
                 return;
             }
             if (name.trimmed().isEmpty())
@@ -192,7 +192,7 @@ namespace Qv2ray::core::handler
                 name = endpoint.address + ":" + QString::number(endpoint.port);
             }
             if (included(name, options))
-                incoming.append({ name, root, subscription::sourceKey(options, source), NullConnectionId, position });
+                incoming.append({ name, root, subscription::sourceKey(options, source), NullConnectionId, position, item });
             else
                 ++excluded;
         };
@@ -217,15 +217,13 @@ namespace Qv2ray::core::handler
             const auto &link = record.link;
             if (link.trimmed().isEmpty())
                 continue;
-            QString alias, error, group = groupName;
-            const auto entries = ConvertConfigFromString(link.trimmed(), &alias, &error, &group);
-            if (entries.isEmpty() || !error.isEmpty())
-            {
-                result.reject(record.position, tr("Invalid or unsupported share link."));
-                continue;
-            }
-            for (const auto &[name, root] : entries)
-                add(name, root, record.sourceId, record.position);
+            QString alias, group = groupName;
+            const auto entries = DecodeShareLink(link.trimmed(), alias, group);
+            // Errors from arbitrary link plugins may include private input.
+            for (const auto &issue : entries.issues)
+                result.reject(record.position, issue.item ? issue.reason : tr("Invalid or unsupported share link."), issue.item);
+            for (const auto &entry : entries.nodes)
+                add(entry.name, entry.root, record.sourceId, record.position, entry.item);
         }
 
         checkCore(incoming, result);
@@ -251,7 +249,7 @@ namespace Qv2ray::core::handler
                 continue;
             }
             ++result.conflicts;
-            result.reject(it->position, tr("Cannot uniquely identify this account."));
+            result.reject(it->position, tr("Cannot uniquely identify this account."), it->item);
             it = incoming.erase(it);
         }
         if (incoming.isEmpty())

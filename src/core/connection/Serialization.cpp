@@ -7,8 +7,8 @@ namespace Qv2ray::core::connection
 {
     namespace serialization
     {
-        QList<std::pair<QString, CONFIGROOT>> ConvertConfigFromString(const QString &link, QString *aliasPrefix, QString *errMessage,
-                                                                      QString *newGroup)
+        static QList<std::pair<QString, CONFIGROOT>> parseSingleLink(const QString &link, QString *aliasPrefix, QString *errMessage,
+                                                                     QString *newGroup)
         {
             const auto TLSOptionsFilter = [](QJsonObject &conf) {
                 const auto security = QJsonIO::GetValue(conf, "outbounds", 0, "streamSettings", "security").toString();
@@ -48,12 +48,6 @@ namespace Qv2ray::core::connection
                     return {};
                 connectionConf << std::pair{ *aliasPrefix, conf };
             }
-            else if (link.startsWith("ssd://"))
-            {
-                QStringList errMessageList;
-                connectionConf << ssd::Deserialize(link, newGroup, &errMessageList);
-                *errMessage = errMessageList.join(NEWLINE);
-            }
             else
             {
                 bool ok = false;
@@ -76,6 +70,35 @@ namespace Qv2ray::core::connection
             }
 
             return connectionConf;
+        }
+
+        DecodedLink DecodeShareLink(const QString &link, QString &alias, QString &group)
+        {
+            if (link.startsWith("ssd://"))
+                return ssd::Decode(link, group);
+            DecodedLink result;
+            QString error;
+            const auto entries = parseSingleLink(link, &alias, &error, &group);
+            for (const auto &[name, root] : entries)
+                result.nodes.append({ name, root });
+            if (!error.isEmpty() || entries.isEmpty())
+                result.issues.append({ 0, error.isEmpty() ? QObject::tr("Unsupported share link format.") : error });
+            return result;
+        }
+
+        QList<std::pair<QString, CONFIGROOT>> ConvertConfigFromString(const QString &link, QString *aliasPrefix, QString *errMessage,
+                                                                      QString *newGroup)
+        {
+            QString fallbackGroup;
+            const auto decoded = DecodeShareLink(link, *aliasPrefix, newGroup ? *newGroup : fallbackGroup);
+            QList<std::pair<QString, CONFIGROOT>> nodes;
+            for (const auto &entry : decoded.nodes)
+                nodes.append({ entry.name, entry.root });
+            QStringList issues;
+            for (const auto &error : decoded.issues)
+                issues << (error.item ? QObject::tr("SSD server %1: %2").arg(error.item).arg(error.reason) : error.reason);
+            *errMessage = issues.join(NEWLINE);
+            return nodes;
         }
 
         const QString ConvertConfigToString(const ConnectionGroupPair &identifier, bool isSip002, QString *error)

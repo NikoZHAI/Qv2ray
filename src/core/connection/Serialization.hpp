@@ -12,6 +12,23 @@ namespace Qv2ray::core::connection::serialization
      * %3: rate
      */
     const inline QString QV2RAY_SSD_DEFAULT_NAME_PATTERN = "%1 - %2 (rate %3)";
+    struct DecodedLink
+    {
+        struct Node
+        {
+            QString name;
+            CONFIGROOT root;
+            int item = 0;
+        };
+        struct Issue
+        {
+            int item;
+            QString reason;
+        };
+        QList<Node> nodes;
+        QList<Issue> issues;
+    };
+    DecodedLink DecodeShareLink(const QString &link, QString &alias, QString &group);
     QList<std::pair<QString, CONFIGROOT>> ConvertConfigFromString(const QString &link, QString *aliasPrefix, QString *errMessage,
                                                                   QString *newGroupName = nullptr);
     const QString ConvertConfigToString(const ConnectionGroupPair &id, bool isSip002 = true, QString *error = nullptr);
@@ -43,7 +60,7 @@ namespace Qv2ray::core::connection::serialization
 
     namespace ssd
     {
-        QList<std::pair<QString, CONFIGROOT>> Deserialize(const QString &uri, QString *groupName, QStringList *logList);
+        DecodedLink Decode(const QString &uri, QString &groupName);
     } // namespace ssd
 
 } // namespace Qv2ray::core::connection::serialization

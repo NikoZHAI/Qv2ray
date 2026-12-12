@@ -651,3 +651,64 @@ TEST_CASE_METHOD(Fixture, "Actual core validation isolates a rejected entry in a
     REQUIRE(ConnectionManager->GetConnectionRoot(id) == root);
     REQUIRE(app.removalsAsked == 0);
 }
+
+TEST_CASE_METHOD(Fixture, "An SSD link can yield usable entries and separate errors")
+{
+    REQUIRE(update().added == 1);
+    const auto id = nodes().first();
+    const QByteArray payload = R"({"airport":"local","port":443,"encryption":"aes-256-gcm","password":"test-only",
+        "servers":[{"server":"192.0.2.2","remarks":"first"},false,{"server":"192.0.2.3","port":-1},
+                   {"server":"192.0.2.4","port":9443,"password":"override","remarks":"second"},{"server":"192.0.2.5","password":""}]})";
+    const auto ssd = "ssd://" + payload.toBase64();
+    QString name, groupName, error;
+    const auto parsed = DecodeShareLink(ssd, name, groupName);
+    REQUIRE(groupName == "local");
+    REQUIRE(parsed.nodes.size() == 2);
+    REQUIRE(parsed.nodes.first().item == 1);
+    REQUIRE(parsed.nodes.last().item == 4);
+    REQUIRE(parsed.issues.size() == 3);
+    REQUIRE(parsed.issues.at(0).item == 2);
+    REQUIRE(parsed.issues.at(1).item == 3);
+    REQUIRE(parsed.issues.at(2).item == 5);
+    REQUIRE(ConvertConfigFromString(ssd, &name, &error).size() == 2);
+    REQUIRE(error.contains("SSD server 2"));
+    REQUIRE_FALSE(error.contains("test-only"));
+
+    body = (anotherAccount(link(15, "other")) + "\n" + ssd).toBase64();
+    auto result = update();
+    REQUIRE(result.status == Status::Partial);
+    REQUIRE(result.added == 3);
+    REQUIRE(result.failed == 3);
+    REQUIRE(result.retained == 1);
+    REQUIRE(result.issues.first().contains("2.2"));
+    REQUIRE(result.issues.last().contains("2.5"));
+    REQUIRE_FALSE(result.summary().contains("test-only"));
+    REQUIRE_FALSE(result.summary().contains("override"));
+    REQUIRE(app.removalsAsked == 0);
+    REQUIRE(nodes().size() == 4);
+    REQUIRE(GetConnectionInfo(nodes().at(2)).port == 9443);
+    REQUIRE(nodes().contains(id));
+    restart();
+    REQUIRE(nodes().size() == 4);
+    REQUIRE(update().added == 0);
+    REQUIRE(nodes().contains(id));
+    body = "ssd://not-json";
+    REQUIRE(update().status == Status::Failed);
+    REQUIRE(nodes().size() == 4);
+}
+
+TEST_CASE_METHOD(Fixture, "SSD entries rejected by the core retain their original nested positions")
+{
+    if (qEnvironmentVariableIsEmpty("QV2RAY_TEST_XRAY"))
+        return;
+    const QByteArray payload = R"({"airport":"local","port":443,"encryption":"aes-256-gcm","password":"test-only",
+        "servers":[false,{"server":"192.0.2.3","encryption":"not-supported"},{"server":"192.0.2.4"}]})";
+    body = "ssd://" + payload.toBase64();
+    const auto result = update();
+    REQUIRE(result.status == Status::Partial);
+    REQUIRE(result.failed == 2);
+    REQUIRE(result.issues.at(0).contains("1.1"));
+    REQUIRE(result.issues.at(1).contains("1.2"));
+    REQUIRE(nodes().size() == 1);
+    REQUIRE(GetConnectionInfo(nodes().first()).address == "192.0.2.4");
+}
