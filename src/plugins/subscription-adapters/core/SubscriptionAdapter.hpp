@@ -1,6 +1,7 @@
 #pragma once
 #include "CommonTypes.hpp"
 #include "QvPluginProcessor.hpp"
+#include "SubscriptionRecords.hpp"
 
 #include <QRegularExpression>
 
@@ -26,6 +27,7 @@ class SIP008Decoder : public Qv2rayPlugin::SubscriptionDecoder
 {
   public:
     explicit SIP008Decoder() : SubscriptionDecoder(){};
+    static QList<SubscriptionRecord> Records(const QByteArray &data);
     SubscriptionDecodeResult DecodeData(const QByteArray &data) const override;
 };
 

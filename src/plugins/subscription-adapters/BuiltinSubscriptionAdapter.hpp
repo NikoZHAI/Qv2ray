@@ -1,6 +1,7 @@
 #pragma once
 
 #include "QvPluginInterface.hpp"
+#include "SubscriptionRecords.hpp"
 
 #include <QObject>
 #include <QtPlugin>
@@ -10,8 +11,9 @@ using namespace Qv2rayPlugin;
 class InternalSubscriptionSupportPlugin
     : public QObject
     , public Qv2rayInterface
+    , public SubscriptionRecordProvider
 {
-    Q_INTERFACES(Qv2rayPlugin::Qv2rayInterface)
+    Q_INTERFACES(Qv2rayPlugin::Qv2rayInterface Qv2rayPlugin::SubscriptionRecordProvider)
     Q_PLUGIN_METADATA(IID Qv2rayInterface_IID)
     Q_OBJECT
   public:
@@ -30,7 +32,8 @@ class InternalSubscriptionSupportPlugin
     }
 
     bool InitializePlugin(const QString &, const QJsonObject &) override;
-    //
+    QList<SubscriptionRecord> DecodeRecords(const QString &type, const QByteArray &data) const override;
+
   signals:
     void PluginLog(const QString &) const override;
     void PluginErrorMessageBox(const QString &, const QString &) const override;

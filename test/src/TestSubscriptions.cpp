@@ -137,6 +137,11 @@ namespace
         SubscriptionUpdateResult update() const { return ConnectionManager->UpdateSubscription(group); }
     };
 
+    QByteArray anotherAccount(QByteArray input)
+    {
+        return input.replace("81798b79-794e-45fa-abe0-1ae17012c2ec", "21798b79-794e-45fa-abe0-1ae17012c2ed");
+    }
+
     QByteArray link(int suffix, const QByteArray &name)
     {
         return QByteArray(sampleLink).replace("192.0.2.1", "192.0.2." + QByteArray::number(suffix)).replace("#local", "#" + name);
@@ -158,10 +163,12 @@ TEST_CASE_METHOD(Fixture, "Subscription updates commit only confirmed membership
         body = sip008;
         const auto result = update();
         REQUIRE(result.status == Status::Updated);
-        REQUIRE(result.updated == 1);
-        REQUIRE(nodes().first() == original);
-        REQUIRE(GetConnectionInfo(original).protocol == "shadowsocks");
-        REQUIRE(GetConnectionInfo(original).port == 8443);
+        REQUIRE(result.updated == 0);
+        REQUIRE(result.added == 1);
+        REQUIRE(result.removed == 1);
+        REQUIRE(nodes().first() != original);
+        REQUIRE(GetConnectionInfo(nodes().first()).protocol == "shadowsocks");
+        REQUIRE(GetConnectionInfo(nodes().first()).port == 8443);
     }
     SECTION("Refreshing or renaming a node reuses its ID and updates the original file")
     {
@@ -188,7 +195,7 @@ TEST_CASE_METHOD(Fixture, "Subscription updates commit only confirmed membership
     }
     SECTION("Removed nodes stay gone after two restarts")
     {
-        body = link(9, "replacement").toBase64();
+        body = anotherAccount(link(9, "replacement")).toBase64();
         const auto result = update();
         REQUIRE(result.removed == 1);
         REQUIRE(app.removalsAsked == 1);
@@ -204,7 +211,7 @@ TEST_CASE_METHOD(Fixture, "Subscription updates commit only confirmed membership
     SECTION("Declining removal leaves the node in its original group")
     {
         app.removeMissing = No;
-        body = link(7, "new");
+        body = anotherAccount(link(7, "new"));
         const auto result = update();
         REQUIRE(result.removed == 0);
         REQUIRE(result.retained == 1);
@@ -218,7 +225,7 @@ TEST_CASE_METHOD(Fixture, "Subscription updates commit only confirmed membership
     {
         const auto other = ConnectionManager->CreateGroup("Manual", false);
         REQUIRE(ConnectionManager->LinkConnectionWithGroup(original, other));
-        body = link(2, "new");
+        body = anotherAccount(link(2, "new"));
         REQUIRE(update().removed == 1);
         REQUIRE(ConnectionManager->GetConnectionMetaObject(original).__qvConnectionRefCount == 1);
         restart();
@@ -233,7 +240,7 @@ TEST_CASE_METHOD(Fixture, "Subscription updates commit only confirmed membership
         body = sampleLink + "\n" + link(3, "keep");
         REQUIRE(update().added == 1);
         const auto keep = nodes().last();
-        body = link(2, "new") + "\nvless://broken\n" + link(11, "local");
+        body = anotherAccount(link(2, "new")) + "\nvless://broken\n" + link(11, "local");
         const auto result = update();
         REQUIRE(result.status == Status::Partial);
         REQUIRE(result.failed == 1);
@@ -253,7 +260,7 @@ TEST_CASE_METHOD(Fixture, "Subscription updates commit only confirmed membership
         const auto index = profile.filePath("connections.json");
         const auto saved = StringFromFile(index);
         const auto dir = QFileInfo(path(original)).absolutePath();
-        body = link(11, "replacement");
+        body = anotherAccount(link(11, "replacement"));
         REQUIRE(QFile::setPermissions(dir, QFile::ReadOwner | QFile::ExeOwner));
         const auto result = update();
         REQUIRE(QFile::setPermissions(dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
@@ -267,7 +274,7 @@ TEST_CASE_METHOD(Fixture, "Subscription updates commit only confirmed membership
     SECTION("A disabled decoder leaves the local data alone")
     {
         PluginHost->SetPluginEnabled("builtin_subscription_support", false);
-        body = link(2, "new");
+        body = anotherAccount(link(2, "new"));
         REQUIRE(update().status == Status::Failed);
         REQUIRE(app.removalsAsked == 0);
         REQUIRE(nodes() == QList<ConnectionId>{ original });
@@ -289,7 +296,7 @@ TEST_CASE_METHOD(Fixture, "Subscription updates commit only confirmed membership
     }
     SECTION("Cancelling the import does not apply any additions or removals")
     {
-        body = link(2, "new");
+        body = anotherAccount(link(2, "new"));
         app.acceptChanges = No;
         REQUIRE(update().status == Status::Cancelled);
         REQUIRE(nodes() == QList<ConnectionId>{ original });
@@ -298,7 +305,7 @@ TEST_CASE_METHOD(Fixture, "Subscription updates commit only confirmed membership
     SECTION("Read-only nodes cannot be silently forgotten on update or removal")
     {
         REQUIRE(QFile::setPermissions(path(original), QFile::ReadOwner));
-        body = link(2, "replacement");
+        body = anotherAccount(link(2, "replacement"));
         REQUIRE(update().status == Status::Failed);
         REQUIRE(nodes() == QList<ConnectionId>{ original });
         REQUIRE(QFile::setPermissions(path(original), QFile::ReadOwner | QFile::WriteOwner));
@@ -379,4 +386,166 @@ TEST_CASE("Recover interrupted subscription files before scanning for orphaned p
     REQUIRE_FALSE(dir.exists(unexpected));
     REQUIRE_FALSE(dir.exists(journal));
     REQUIRE(subscription::recover(dir));
+}
+
+TEST_CASE_METHOD(Fixture, "Same-name users on one endpoint keep their IDs and traffic across repeated updates")
+{
+    const auto first = sampleLink;
+    const auto second = anotherAccount(first);
+    body = first + "\n" + second;
+    REQUIRE(update().added == 2);
+    const auto a = nodes().first();
+    const auto b = nodes().last();
+    const auto aRoot = ConnectionManager->GetConnectionRoot(a);
+    const auto bRoot = ConnectionManager->GetConnectionRoot(b);
+    REQUIRE(aRoot != bRoot);
+    const auto local = ConnectionManager->CreateGroup("Local", false);
+    REQUIRE(ConnectionManager->LinkConnectionWithGroup(a, local));
+    auto *kernel = ConnectionManager->findChild<KernelInstanceHandler *>();
+    REQUIRE(kernel);
+    kernel->OnStatsDataAvailable({ a, group }, { { API_INBOUND, { 123, 456 } } });
+    for (int i = 0; i < 20; ++i)
+    {
+        const bool reverse = (i % 4) >= 2;
+        body = reverse ? second + "\n" + first : first + "\n" + second;
+        const auto result = update();
+        REQUIRE(result.status == Status::Updated);
+        REQUIRE(result.added + result.updated + result.removed == 0);
+        REQUIRE(nodes().first() == (reverse ? b : a));
+        REQUIRE(ConnectionManager->GetConnectionRoot(a) == aRoot);
+        REQUIRE(ConnectionManager->GetConnectionRoot(b) == bRoot);
+        REQUIRE(ConnectionManager->GetConnections(local).first() == a);
+        auto meta = ConnectionManager->GetConnectionMetaObject(a);
+        REQUIRE(meta.stats[API_INBOUND].upLinkData == 123);
+        if (i == 9)
+            restart();
+    }
+    REQUIRE(app.removalsAsked == 0);
+}
+
+TEST_CASE_METHOD(Fixture, "Accounts can move but a different identity never inherits the old local ID")
+{
+    REQUIRE(update().added == 1);
+    const auto id = nodes().first();
+    const auto local = ConnectionManager->CreateGroup("Local", false);
+    REQUIRE(ConnectionManager->LinkConnectionWithGroup(id, local));
+    const auto saved = ConnectionManager->GetConnectionRoot(id);
+    SECTION("A unique user may move, change transport and rename at once")
+    {
+        body = link(19, "moved").replace("?security=tls", "?security=tls&type=ws&path=%2Ftest");
+        REQUIRE(update().updated == 1);
+        REQUIRE(nodes().first() == id);
+        REQUIRE(GetDisplayName(id) == "moved");
+        REQUIRE(GetConnectionInfo(ConnectionManager->GetConnections(local).first()).address == "192.0.2.19");
+        REQUIRE(ConnectionManager->GetConnectionContainedIn(id).contains(group));
+        REQUIRE(ConnectionManager->GetConnectionContainedIn(id).contains(local));
+    }
+    SECTION("Even matching the alias and endpoint cannot rotate a UUID")
+    {
+        app.removeMissing = No;
+        body = anotherAccount(sampleLink);
+        const auto result = update();
+        REQUIRE(result.added == 1);
+        REQUIRE(result.retained == 1);
+        REQUIRE(result.updated == 0);
+        REQUIRE(app.removalsAsked == 1);
+        REQUIRE(nodes().first() != id);
+        REQUIRE(ConnectionManager->GetConnectionRoot(id) == saved);
+        REQUIRE(ConnectionManager->GetConnections(local).first() == id);
+        REQUIRE(update().added == 0);
+    }
+    SECTION("A different alias and account on the same endpoint do not overwrite a linked profile")
+    {
+        body = anotherAccount(link(1, "new"));
+        REQUIRE(update().removed == 1);
+        REQUIRE(ConnectionManager->GetConnections(local).first() == id);
+        REQUIRE(ConnectionManager->GetConnectionRoot(id) == saved);
+        REQUIRE(nodes().first() != id);
+    }
+    SECTION("An ambiguous credential cannot consume two distinct records")
+    {
+        body = sampleLink + "\n" + link(7, "second");
+        REQUIRE(update().added == 1);
+        const auto ids = nodes();
+        body = link(9, "unrecognized");
+        const auto result = update();
+        REQUIRE(result.conflicts == 1);
+        REQUIRE(nodes() == ids);
+        REQUIRE(app.removalsAsked == 0);
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "SIP008 server IDs are scoped to one subscription and survive restart")
+{
+    ConnectionManager->SetSubscriptionType(group, "sip008");
+    const auto bound = QByteArray(sip008).replace("\"remarks\"", "\"id\":\"provider-1\",\"remarks\"");
+    body = bound;
+    SECTION("Stable ID authorizes password rotation and is kept out of core settings")
+    {
+        REQUIRE(update().added == 1);
+        const auto id = nodes().first();
+        const auto local = ConnectionManager->CreateGroup("Local", false);
+        REQUIRE(ConnectionManager->LinkConnectionWithGroup(id, local));
+        const auto keys = ConnectionManager->GetGroupMetaObject(group).subscriptionBindings;
+        REQUIRE(keys.contains(id.toString()));
+        REQUIRE_FALSE(StringFromFile(profile.filePath("groups.json")).contains("local-test"));
+        REQUIRE_FALSE(StringFromFile(path(id)).contains("provider-1"));
+        restart();
+        REQUIRE(ConnectionManager->GetGroupMetaObject(group).subscriptionBindings == keys);
+        body = QByteArray(bound).replace("local-test", "changed").replace("192.0.2.2", "192.0.2.8");
+        const auto refreshed = update();
+        REQUIRE(refreshed.updated == 1);
+        REQUIRE(refreshed.added == 0);
+        REQUIRE(nodes().first() == id);
+        REQUIRE(GetConnectionInfo(ConnectionManager->GetConnections(local).first()).address == "192.0.2.8");
+        REQUIRE(StringFromFile(path(id)).contains("changed"));
+    }
+    SECTION("Upgrade of unbound records only attaches an ID to a matching account")
+    {
+        body = sip008;
+        REQUIRE(update().added == 1);
+        const auto id = nodes().first();
+        body = bound;
+        REQUIRE(update().added == 0);
+        REQUIRE(nodes().first() == id);
+        REQUIRE(ConnectionManager->GetGroupMetaObject(group).subscriptionBindings.contains(id.toString()));
+    }
+    SECTION("Missing binding and a new password require a new local account")
+    {
+        body = sip008;
+        REQUIRE(update().added == 1);
+        const auto id = nodes().first();
+        app.removeMissing = No;
+        body = QByteArray(bound).replace("local-test", "another");
+        REQUIRE(update().added == 1);
+        REQUIRE(nodes().first() != id);
+        REQUIRE(StringFromFile(path(id)).contains("local-test"));
+    }
+    SECTION("Duplicate IDs cannot rotate credentials or authorize removal")
+    {
+        REQUIRE(update().added == 1);
+        const auto id = nodes().first();
+        auto server = QJsonDocument::fromJson(bound).object()["servers"].toArray().first().toObject();
+        server["password"] = "other";
+        body = QJsonDocument(QJsonObject{ { "servers", QJsonArray{ server, server } } }).toJson();
+        const auto result = update();
+        REQUIRE(result.status == Status::Failed);
+        REQUIRE(result.conflicts == 2);
+        REQUIRE(app.removalsAsked == 0);
+        REQUIRE(StringFromFile(path(id)).contains("local-test"));
+    }
+    SECTION("Changing subscription address invalidates the mapping")
+    {
+        REQUIRE(update().added == 1);
+        const auto id = nodes().first();
+        ConnectionManager->SetSubscriptionData(group, true, QString("http://127.0.0.1:%1/replacement").arg(feed.serverPort()));
+        REQUIRE(ConnectionManager->GetGroupMetaObject(group).subscriptionBindings.isEmpty());
+        app.removeMissing = No;
+        body = QByteArray(bound).replace("local-test", "changed");
+        REQUIRE(update().added == 1);
+        REQUIRE(nodes().first() != id);
+        REQUIRE(StringFromFile(path(id)).contains("local-test"));
+        ConnectionManager->SetSubscriptionType(group, "simple_base64");
+        REQUIRE(ConnectionManager->GetGroupMetaObject(group).subscriptionBindings.isEmpty());
+    }
 }

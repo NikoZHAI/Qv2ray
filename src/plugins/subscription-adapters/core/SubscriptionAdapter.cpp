@@ -6,6 +6,7 @@
 #include <QJsonValue>
 #include <QUrl>
 #include <QUrlQuery>
+#include <cmath>
 
 QString SafeBase64Decode(QString string)
 {
@@ -33,16 +34,18 @@ SubscriptionDecoder::SubscriptionDecodeResult SimpleBase64Decoder::DecodeData(co
 // SIP008 Decoder
 SubscriptionDecoder::SubscriptionDecodeResult SIP008Decoder::DecodeData(const QByteArray &data) const
 {
-    const auto root = QJsonDocument::fromJson(data).object();
-    //
-    const auto version = root["version"].toString();
-    const auto username = root["username"].toString();
-    const auto user_uuid = root["user_uuid"].toString();
-    const auto servers = root["servers"].toArray();
-
-    // ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpwYXNzQGhvc3Q6MTIzNA/?plugin=plugin%3Bopt#sssip003
-
     SubscriptionDecodeResult result;
+    for (const auto &entry : Records(data))
+        if (!entry.invalid)
+            result.links << entry.link;
+    return result;
+}
+
+QList<SubscriptionRecord> SIP008Decoder::Records(const QByteArray &data)
+{
+    const auto servers = QJsonDocument::fromJson(data).object().value("servers").toArray();
+    QList<SubscriptionRecord> result;
+    int position = 0;
 #define GetVal(x) const auto x = serverObj[#x].toString()
     for (const auto &servVal : servers)
     {
@@ -53,7 +56,15 @@ SubscriptionDecoder::SubscriptionDecodeResult SIP008Decoder::DecodeData(const QB
         GetVal(plugin);
         GetVal(plugin_opts);
         GetVal(remarks);
-        GetVal(id);
+        SubscriptionRecord entry;
+        entry.position = ++position;
+        const auto id = serverObj.value("id");
+        if (id.isString())
+            entry.sourceId = id.toString().trimmed();
+        else if (id.isDouble() && std::abs(id.toDouble()) <= 9007199254740991.0 && std::trunc(id.toDouble()) == id.toDouble())
+            entry.sourceId = QString::number(static_cast<qint64>(id.toDouble()));
+        else if (!id.isUndefined() && !id.isNull())
+            entry.invalid = true;
         const auto server_port = serverObj["server_port"].toInt();
         bool isSIP003 = !plugin.isEmpty();
         const auto userInfo = SafeBase64Encode(method + ":" + password);
@@ -70,7 +81,8 @@ SubscriptionDecoder::SubscriptionDecodeResult SIP008Decoder::DecodeData(const QB
             q.addQueryItem("plugin", QUrl::toPercentEncoding(plugin + ";" + plugin_opts));
             link.setQuery(q);
         }
-        result.links << link.toString(QUrl::FullyEncoded);
+        entry.link = link.toString(QUrl::FullyEncoded);
+        result.append(entry);
     }
 #undef GetVal
     return result;

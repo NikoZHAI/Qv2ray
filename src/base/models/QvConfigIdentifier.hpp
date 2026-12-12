@@ -151,11 +151,14 @@ namespace Qv2ray::base
     {
         bool isSubscription = false;
         QList<ConnectionId> connections;
+        // Maps a local connection to an opaque provider ID scoped to this feed.
+        QMap<QString, QString> subscriptionBindings;
         GroupRoutingId routeConfigId;
         SubscriptionConfigObject subscriptionOption;
         GroupObject() : __Qv2rayConfigObjectBase(){};
-        JSONSTRUCT_COMPARE(GroupObject, isSubscription, connections, routeConfigId, subscriptionOption)
-        JSONSTRUCT_REGISTER(GroupObject, F(connections, isSubscription, routeConfigId, subscriptionOption), B(__Qv2rayConfigObjectBase))
+        JSONSTRUCT_COMPARE(GroupObject, isSubscription, connections, subscriptionBindings, routeConfigId, subscriptionOption)
+        JSONSTRUCT_REGISTER(GroupObject, F(connections, subscriptionBindings, isSubscription, routeConfigId, subscriptionOption),
+                            B(__Qv2rayConfigObjectBase))
     };
 
     enum StatisticsType

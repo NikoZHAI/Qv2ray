@@ -31,6 +31,8 @@ namespace Qv2ray::core::handler
         int retained = 0;
         int failed = 0;
         int inUse = 0;
+        int pendingReconnect = 0;
+        int conflicts = 0;
         QString summary() const;
     };
 

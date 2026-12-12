@@ -210,13 +210,9 @@ namespace Qv2ray::core::handler
     {
         QList<GroupId> subsList;
 
-        for (const auto &group : groups)
-        {
-            if (group.isSubscription)
-            {
-                subsList.push_back(groups.key(group));
-            }
-        }
+        for (auto it = groups.cbegin(); it != groups.cend(); ++it)
+            if (it->isSubscription)
+                subsList.append(it.key());
 
         return subsList;
     }
@@ -241,11 +237,9 @@ namespace Qv2ray::core::handler
     {
         CheckValidId(connId, {});
         QList<GroupId> grps;
-        for (const auto &group : groups)
-        {
-            if (group.connections.contains(connId))
-                grps.push_back(groups.key(group));
-        }
+        for (auto it = groups.cbegin(); it != groups.cend(); ++it)
+            if (it->connections.contains(connId))
+                grps.append(it.key());
         return grps;
     }
 
@@ -275,6 +269,7 @@ namespace Qv2ray::core::handler
             }
         }
         connections[id].__qvConnectionRefCount -= groups[gid].connections.removeAll(id);
+        groups[gid].subscriptionBindings.remove(id.toString());
 
         if (GlobalConfig.autoStartId == ConnectionGroupPair{ id, gid })
         {
@@ -338,6 +333,7 @@ namespace Qv2ray::core::handler
             connections[id].__qvConnectionRefCount++;
         }
 
+        groups[sourceGid].subscriptionBindings.remove(id.toString());
         emit OnConnectionRemovedFromGroup({ id, sourceGid });
         emit OnConnectionLinkedWithGroup({ id, targetGid });
         SaveConnectionConfig();
@@ -618,6 +614,8 @@ namespace Qv2ray::core::handler
     {
         CheckValidId(id, false);
 
+        if ((address && *address != groups[id].subscriptionOption.address) || (isSubscription && !*isSubscription))
+            groups[id].subscriptionBindings.clear();
         if (isSubscription.has_value())
             groups[id].isSubscription = *isSubscription;
 
@@ -633,6 +631,8 @@ namespace Qv2ray::core::handler
     bool QvConfigHandler::SetSubscriptionType(const GroupId &id, const QString &type)
     {
         CheckValidId(id, false);
+        if (groups[id].subscriptionOption.type != type)
+            groups[id].subscriptionBindings.clear();
         groups[id].subscriptionOption.type = type;
         return true;
     }

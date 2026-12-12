@@ -92,6 +92,8 @@ set(QV2RAY_BASE_SOURCES
     ${QV2RAY_BASEDIR_CORE}/handler/ConfigHandler.cpp
     ${QV2RAY_BASEDIR_CORE}/handler/ConfigHandler.hpp
     ${QV2RAY_BASEDIR_CORE}/handler/SubscriptionUpdate.cpp
+    ${QV2RAY_BASEDIR_CORE}/handler/SubscriptionIdentity.hpp
+    ${QV2RAY_BASEDIR_CORE}/handler/SubscriptionIdentity.cpp
     ${QV2RAY_BASEDIR_CORE}/handler/SubscriptionFiles.hpp
     ${QV2RAY_BASEDIR_CORE}/handler/SubscriptionFiles.cpp
     ${QV2RAY_BASEDIR_CORE}/handler/KernelInstanceHandler.cpp

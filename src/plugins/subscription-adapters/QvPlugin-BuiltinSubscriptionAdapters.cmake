@@ -6,6 +6,7 @@ include(${CMAKE_SOURCE_DIR}/src/plugin-interface/QvPluginInterface.cmake)
 include(${CMAKE_SOURCE_DIR}/src/plugin-interface/QvGUIPluginInterface.cmake)
 
 set(BUILTIN_SUBSCRIPTION_PLUGIN_SOURCES
+    ${CMAKE_CURRENT_LIST_DIR}/../common/SubscriptionRecords.hpp
     ${QVPLUGIN_INTERFACE_HEADERS}
     ${QVGUIPLUGIN_INTERFACE_HEADERS}
     ${CMAKE_CURRENT_LIST_DIR}/BuiltinSubscriptionAdapter.cpp

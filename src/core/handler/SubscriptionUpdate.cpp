@@ -1,33 +1,21 @@
 #include "ConfigHandler.hpp"
 
 #include "SubscriptionFiles.hpp"
+#include "SubscriptionIdentity.hpp"
+#include "plugins/common/SubscriptionRecords.hpp"
 #include "components/plugins/QvPluginHost.hpp"
 #include "core/connection/Serialization.hpp"
 #include "utils/HTTPRequestHelper.hpp"
 
 #include <algorithm>
-#include <tuple>
+#include <QPluginLoader>
 
 namespace Qv2ray::core::handler
 {
     namespace
     {
         using Status = SubscriptionUpdateResult::Status;
-        using Endpoint = std::tuple<QString, QString, int>;
-
-        struct Node
-        {
-            QString name;
-            CONFIGROOT root;
-            Endpoint endpoint;
-            ConnectionId id;
-        };
-
-        Endpoint endpointOf(const CONFIGROOT &root)
-        {
-            const auto info = GetConnectionInfo(root);
-            return { info.protocol, info.address, info.port };
-        }
+        using subscription::Node;
 
         bool matches(const QString &name, const QList<QString> &keywords, SubscriptionFilterRelation relation)
         {
@@ -70,7 +58,7 @@ namespace Qv2ray::core::handler
             return protocol != "shadowsocks" || !server.value("method").toString().isEmpty();
         }
 
-        std::shared_ptr<SubscriptionDecoder> decoderFor(const QString &type)
+        std::shared_ptr<SubscriptionDecoder> decoderFor(const QString &type, SubscriptionRecordProvider **provider)
         {
             for (const auto &name : PluginHost->UsablePlugins())
             {
@@ -82,7 +70,10 @@ namespace Qv2ray::core::handler
                     continue;
                 for (const auto &supported : adapter->SupportedSubscriptionTypes())
                     if (supported.protocol == type)
+                    {
+                        *provider = qobject_cast<SubscriptionRecordProvider *>(plugin->pluginLoader->instance());
                         return adapter->GetSubscriptionDecoder(type);
+                    }
             }
             return {};
         }
@@ -102,6 +93,10 @@ namespace Qv2ray::core::handler
         const auto title = status == Status::Updated ? QvConfigHandler::tr("Subscription updated.") : QvConfigHandler::tr("Partial update.");
         auto text = title + " " + QvConfigHandler::tr("Added %1, updated %2, removed %3, kept %4, failed %5.")
                                      .arg(added).arg(updated).arg(removed).arg(retained).arg(failed);
+        if (pendingReconnect)
+            text += " " + QvConfigHandler::tr("Saved changes to %1 active nodes. They take effect on reconnect.").arg(pendingReconnect);
+        if (conflicts)
+            text += " " + QvConfigHandler::tr("Skipped %1 entries with ambiguous identities.").arg(conflicts);
         if (inUse)
             text += " " + QvConfigHandler::tr("Kept %1 in-use nodes. Review them after disconnecting.").arg(inUse);
         if (!reason.isEmpty())
@@ -154,33 +149,58 @@ namespace Qv2ray::core::handler
             return { Status::Failed, response.error };
         if (response.data.trimmed().isEmpty())
             return { Status::Failed, tr("The subscription was empty. Your nodes were kept.") };
-        const auto decoder = decoderFor(options.type);
+        SubscriptionRecordProvider *provider = nullptr;
+        const auto decoder = decoderFor(options.type, &provider);
         if (!decoder)
             return { Status::Failed, tr("No enabled plugin supports this subscription type.") };
 
         SubscriptionUpdateResult result;
         const auto groupName = groups.value(id).displayName;
-        const auto decoded = decoder->DecodeData(response.data);
+        SubscriptionDecoder::SubscriptionDecodeResult decoded;
+        QList<SubscriptionRecord> links;
+        if (provider)
+            links = provider->DecodeRecords(options.type, response.data);
+        else
+        {
+            decoded = decoder->DecodeData(response.data);
+            int index = 0;
+            for (const auto &link : decoded.links)
+                links.append({ link, {}, ++index });
+        }
+        QHash<QString, int> sourceCounts;
+        for (const auto &record : links)
+            if (!record.sourceId.isEmpty())
+                ++sourceCounts[record.sourceId];
         QList<Node> incoming;
         int excluded = 0;
-        auto add = [&](QString name, const CONFIGROOT &root) {
+        auto add = [&](QString name, const CONFIGROOT &root, const QString &source, int position) {
             if (!validNode(root))
             {
                 ++result.failed;
                 return;
             }
-            const auto endpoint = endpointOf(root);
             if (name.trimmed().isEmpty())
-                name = std::get<1>(endpoint) + ":" + QString::number(std::get<2>(endpoint));
+            {
+                const auto endpoint = GetConnectionInfo(root);
+                name = endpoint.address + ":" + QString::number(endpoint.port);
+            }
             if (included(name, options))
-                incoming.append({ name, root, endpoint, NullConnectionId });
+                incoming.append({ name, root, subscription::sourceKey(options, source), NullConnectionId, position });
             else
                 ++excluded;
         };
+        int position = 0;
         for (const auto &[name, json] : decoded.connections)
-            add(name, CONFIGROOT(json));
-        for (const auto &link : decoded.links)
+            add(name, CONFIGROOT(json), {}, ++position);
+        for (const auto &record : links)
         {
+            if (record.invalid || sourceCounts.value(record.sourceId) > 1)
+            {
+                ++result.failed;
+                ++result.conflicts;
+                continue;
+            }
+            const auto &link = record.link;
             if (link.trimmed().isEmpty())
                 continue;
             QString alias, error, group = groupName;
@@ -191,12 +211,36 @@ namespace Qv2ray::core::handler
                 continue;
             }
             for (const auto &[name, root] : entries)
-                add(name, root);
+                add(name, root, record.sourceId, record.position);
         }
 
+        const auto original = groups.value(id);
+        const auto originalIds = original.connections;
+        QSet<ConnectionId> seen;
+        QList<Node> existing;
+        for (const auto &cid : originalIds)
+        {
+            if (!seen.contains(cid))
+                existing.append({ connections.value(cid).displayName, connectionRootCache.value(cid),
+                                  original.subscriptionBindings.value(cid.toString()), cid });
+            seen.insert(cid);
+        }
+        auto unmatched = subscription::matchNodes(existing, incoming);
+        for (auto it = incoming.begin(); it != incoming.end();)
+        {
+            if (!it->ambiguous)
+            {
+                ++it;
+                continue;
+            }
+            ++result.conflicts;
+            ++result.failed;
+            it = incoming.erase(it);
+        }
         if (incoming.isEmpty())
         {
-            result.reason = excluded && !result.failed ? tr("All nodes were filtered out. Your nodes were kept.")
+            result.reason = result.conflicts ? tr("Ambiguous subscription identities. Your nodes were kept.") :
+                            excluded && !result.failed ? tr("All nodes were filtered out. Your nodes were kept.")
                                                        : tr("No valid nodes were decoded. Your nodes were kept.");
             return result;
         }
@@ -206,46 +250,6 @@ namespace Qv2ray::core::handler
             return { Status::Cancelled, {} };
         if (!isCurrent())
             return stale;
-
-        // Reserve exact matches first. Two nodes can share a display name or
-        // a server, and no existing ID may be assigned to two incoming rows.
-        const auto originalIds = groups.value(id).connections;
-        QMultiMap<std::pair<QString, Endpoint>, ConnectionId> exact;
-        QMultiMap<QString, ConnectionId> names;
-        QMultiMap<Endpoint, ConnectionId> endpoints;
-        QSet<ConnectionId> unmatched;
-        for (const auto &cid : originalIds)
-        {
-            if (unmatched.contains(cid))
-                continue;
-            unmatched.insert(cid);
-            const auto name = connections.value(cid).displayName;
-            const auto endpoint = endpointOf(connectionRootCache.value(cid));
-            exact.insert({ name, endpoint }, cid);
-            names.insert(name, cid);
-            if (std::get<2>(endpoint) > 0)
-                endpoints.insert(endpoint, cid);
-        }
-        const auto match = [&](Node &node, const auto &candidates) {
-            if (node.id != NullConnectionId)
-                return;
-            for (const auto &candidate : candidates)
-            {
-                if (unmatched.remove(candidate))
-                {
-                    node.id = candidate;
-                    return;
-                }
-            }
-        };
-        for (auto &node : incoming)
-            match(node, exact.values({ node.name, node.endpoint }));
-        for (auto &node : incoming)
-            match(node, names.values(node.name));
-        if (!result.failed)
-            for (auto &node : incoming)
-                if (endpoints.count(node.endpoint) == 1)
-                    match(node, endpoints.values(node.endpoint));
 
         const auto inUse = [&](const ConnectionId &cid) {
 #ifdef Q_OS_MACOS
@@ -267,13 +271,18 @@ namespace Qv2ray::core::handler
             removable.clear();
         // Dialogs run nested event loops. Recheck the group and active session
         // before staging anything, including newly received traffic totals.
-        if (!isCurrent() || groups.value(id).connections != originalIds)
+        if (!isCurrent() || groups.value(id).connections != originalIds ||
+            groups.value(id).subscriptionBindings != original.subscriptionBindings)
             return stale;
+        for (const auto &old : existing)
+            if (connections.value(old.id).displayName != old.name || connectionRootCache.value(old.id) != old.root)
+                return stale;
 
         auto nextGroups = groups;
         auto nextConnections = connections;
         auto nextRoots = connectionRootCache;
         auto &group = nextGroups[id];
+        group.subscriptionBindings.clear();
         QList<ConnectionId> members, created, edited, removed;
         subscription::Changes files;
         for (auto &node : incoming)
@@ -288,9 +297,13 @@ namespace Qv2ray::core::handler
             else if (connections.value(node.id).displayName != node.name || connectionRootCache.value(node.id) != node.root)
                 edited.append(node.id);
             members.append(node.id);
+            if (!node.source.isEmpty())
+                group.subscriptionBindings.insert(node.id.toString(), node.source);
             nextConnections[node.id].displayName = node.name;
             if (connectionRootCache.value(node.id) != node.root)
             {
+                if (connections.contains(node.id) && inUse(node.id))
+                    ++result.pendingReconnect;
                 nextRoots[node.id] = node.root;
                 files.insert(nodePath(node.id), JsonToString(node.root));
             }
@@ -304,6 +317,8 @@ namespace Qv2ray::core::handler
             if (!removable.contains(cid) || active)
             {
                 members.append(cid);
+                if (result.failed && original.subscriptionBindings.contains(cid.toString()))
+                    group.subscriptionBindings.insert(cid.toString(), original.subscriptionBindings.value(cid.toString()));
                 ++result.retained;
                 if (active)
                     ++result.inUse;
