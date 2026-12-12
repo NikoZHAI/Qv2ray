@@ -23,7 +23,7 @@ RouteSettingsMatrixWidget::RouteSettingsMatrixWidget(const QString &assetsDirPat
     proxyDomainTxt = new AutoCompleteTextEdit("geosite", sourceStringsDomain, this);
     blockDomainTxt = new AutoCompleteTextEdit("geosite", sourceStringsDomain, this);
     //
-    auto sourceStringsIP = ReadGeoSiteFromFile(assetsDirPath + "/geoip.dat");
+    auto sourceStringsIP = ReadGeoIPFromFile(assetsDirPath + "/geoip.dat");
     directIPTxt = new AutoCompleteTextEdit("geoip", sourceStringsIP, this);
     proxyIPTxt = new AutoCompleteTextEdit("geoip", sourceStringsIP, this);
     blockIPTxt = new AutoCompleteTextEdit("geoip", sourceStringsIP, this);

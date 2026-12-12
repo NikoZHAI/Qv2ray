@@ -2,6 +2,7 @@
 #include "catch.hpp"
 #include "base/models/QvSettingsObject.hpp"
 #include "core/kernel/KernelProfile.hpp"
+#include "components/geosite/QvGeositeReader.hpp"
 
 using Qv2ray::base::config::Qv2rayConfig_Kernel;
 using namespace Qv2ray::core::kernel;
@@ -66,5 +67,37 @@ TEST_CASE("AIO restricts only the active stream features of a known core")
         const QJsonObject root{ { section, QJsonArray{ QJsonObject{}, entry } } };
         REQUIRE(ConfigStreamError(bundled, root).contains("http"));
         REQUIRE(ConfigStreamError(StreamSupport::Unspecified, root).isEmpty());
+    }
+}
+
+TEST_CASE("Routing suggestions parse GeoIP and GeoSite separately and discard invalid caches")
+{
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const auto write = [](const QString &path, const QByteArray &bytes) {
+        QFile file(path);
+        REQUIRE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        REQUIRE(file.write(bytes) == bytes.size());
+    };
+    const auto ip = dir.filePath("geoip.dat");
+    const auto domain = dir.filePath("geosite.dat");
+    // GeoIPList with a US CIDR (192.0.2.0/24), and a separate GeoSiteList.
+    write(ip, QByteArray::fromHex("0a0e0a02555312080a04c00002001018"));
+    write(domain, QByteArray::fromHex("0a040a02434e"));
+    REQUIRE(ReadGeoIPFromFile(ip) == QStringList({ "us" }));
+    REQUIRE(ReadGeoSiteFromFile(domain) == QStringList({ "cn" }));
+    write(ip, QByteArray::fromHex("0a0e0a025553"));
+    REQUIRE(ReadGeoIPFromFile(ip).isEmpty());
+    write(ip, QByteArray::fromHex("0a040a024445"));
+    REQUIRE(ReadGeoIPFromFile(ip) == QStringList({ "de" }));
+    REQUIRE(QFile::remove(domain));
+    REQUIRE(ReadGeoSiteFromFile(domain).isEmpty());
+
+    const auto core = qEnvironmentVariable("QV2RAY_TEST_XRAY");
+    if (!core.isEmpty())
+    {
+        const auto assets = QFileInfo(core).absoluteDir();
+        REQUIRE(ReadGeoIPFromFile(assets.filePath("geoip.dat")).contains("cn"));
+        REQUIRE(ReadGeoSiteFromFile(assets.filePath("geosite.dat")).contains("cn"));
     }
 }

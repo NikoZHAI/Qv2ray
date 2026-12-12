@@ -3,6 +3,7 @@
 
 namespace Qv2ray::components::geosite
 {
+    QStringList ReadGeoIPFromFile(const QString &filepath);
     QStringList ReadGeoSiteFromFile(const QString &filepath);
 } // namespace Qv2ray::components::geosite
 

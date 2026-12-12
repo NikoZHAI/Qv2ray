@@ -11,49 +11,67 @@
 
 namespace Qv2ray::components::geosite
 {
-    QMap<QString, QStringList> GeositeEntries;
+#ifndef ANDROID
+    template<typename GeoList>
+    static QStringList readCodes(const QString &path)
+    {
+        struct CachedCodes
+        {
+            QDateTime changed;
+            qint64 size;
+            QStringList codes;
+        };
+        static QMap<QString, CachedCodes> cache;
+        const QFileInfo info(path);
+        if (!info.isFile() || !info.isReadable() || info.size() == 0)
+        {
+            cache.remove(path);
+            return {};
+        }
+        const auto found = cache.constFind(path);
+        if (found != cache.constEnd() && found->changed == info.metadataChangeTime() && found->size == info.size())
+            return found->codes;
+
+        cache.remove(path);
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly))
+            return {};
+        const auto content = file.readAll();
+        GeoList data;
+        if (file.error() != QFile::NoError || !data.ParseFromArray(content.constData(), content.size()))
+        {
+            LOG("Could not read routing data from " + path);
+            return {};
+        }
+        QStringList result;
+        for (const auto &entry : data.entry())
+        {
+            if (!entry.country_code().empty())
+                result << QString::fromStdString(entry.country_code()).toLower();
+        }
+        result.sort();
+        cache.insert(path, { info.metadataChangeTime(), info.size(), result });
+        return result;
+    }
+#endif
+
     QStringList ReadGeoSiteFromFile(const QString &filepath)
     {
-        if (GeositeEntries.contains(filepath))
-        {
-            return GeositeEntries.value(filepath);
-        }
-        else
-        {
-            QStringList list;
 #ifndef ANDROID
-            LOG("Reading geosites from: " + filepath);
-            //
-            GOOGLE_PROTOBUF_VERIFY_VERSION;
-            //
-            QFile f(filepath);
-            bool opened = f.open(QFile::OpenModeFlag::ReadOnly);
-
-            if (!opened)
-            {
-                LOG("File cannot be opened: " + filepath);
-                return list;
-            }
-
-            auto content = f.readAll();
-            f.close();
-            //
-            v2ray::core::app::router::GeoSiteList sites;
-            sites.ParseFromArray(content.data(), content.size());
-
-            for (const auto &e : sites.entry())
-            {
-                // We want to use lower string.
-                list << QString::fromStdString(e.country_code()).toLower();
-            }
-
-            LOG("Loaded " + QSTRN(list.count()) + " geosite entries from data file.");
-            // Optional:  Delete all global objects allocated by libprotobuf.
-            google::protobuf::ShutdownProtobufLibrary();
+        return readCodes<v2ray::core::app::router::GeoSiteList>(filepath);
+#else
+        Q_UNUSED(filepath)
+        return {};
 #endif
-            list.sort();
-            GeositeEntries[filepath] = list;
-            return list;
-        }
+    }
+
+    QStringList ReadGeoIPFromFile(const QString &filepath)
+    {
+#ifndef ANDROID
+        return readCodes<v2ray::core::app::router::GeoIPList>(filepath);
+#else
+        Q_UNUSED(filepath)
+        return {};
+#endif
     }
 } // namespace Qv2ray::components::geosite
